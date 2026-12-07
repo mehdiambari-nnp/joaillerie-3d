@@ -3,9 +3,9 @@
 import { emitTrack } from '../cloud/track.js';
 import * as THREE from 'three';
 import { buildBox } from './box.js';
+import { smoother, orbitAt } from './motion.js';
 import { t } from '../ui/i18n.js';
 
-const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const seg = (time, a, b) => clamp01((time - a) / (b - a));
 
@@ -103,19 +103,19 @@ async function playIntroInner(app, ui, theme) {
   hint.querySelector('.intro-skip').addEventListener('click', (e) => { e.stopPropagation(); skip(); });
 
   const slow = Math.max(1, Number(new URLSearchParams(location.search).get('introSlow')) || 1); // captures de test : ralentit l'animation
-  const T = { lid1: 1.7, ring0: 1.1, ring1: 3.0, cam0: 1.3, cam1: 3.6, fade0: 2.6, fade1: 3.7, end: 3.9 };
-  // Trajectoire de caméra : direction (slerp) + distance + cible interpolées, de la vue de face vers la vue finale.
+  const T = { lid1: 1.7, ring0: 1.1, ring1: 3.0, cam1: 3.6, fade0: 2.6, fade1: 3.7, end: 3.9 };
+  // Trajectoire de caméra : arc autour de l'axe vertical (azimut, élévation, distance), de la vue de face vers la vue finale.
   let cam = null, lidLift = 0;
   function startCam() {
-    const p0 = viewer.camera.position.clone(), t0v = viewer.controls.target.clone();
-    const o0 = p0.clone().sub(t0v), o1 = finalPos.clone().sub(finalTarget);
-    const q = new THREE.Quaternion().setFromUnitVectors(o0.clone().normalize(), o1.clone().normalize());
-    cam = { t0: t0v, o0, d0: o0.length(), d1: o1.length(), q, finalTarget };
+    const t0v = viewer.controls.target.clone();
+    const o0 = viewer.camera.position.clone().sub(t0v);
+    const from = new THREE.Spherical().setFromVector3(o0), to = new THREE.Spherical().setFromVector3(finalPos.clone().sub(finalTarget));
+    cam = { t0: t0v, from, to, finalTarget };
     // hauteur dont le couvercle doit monter pour sortir complètement du champ (haut de l'écran, à la profondeur de la boîte)
     const fov = viewer.camera.fov * Math.PI / 180, visH = 2 * Math.tan(fov / 2) * o0.length();
     lidLift = visH * 0.9 + box.lidH * 1.2;
   }
-  const idQ = new THREE.Quaternion();
+  const tgt = new THREE.Vector3(), off = new THREE.Vector3(), sph = new THREE.Spherical();
   const frameFn = (now) => {
     if (state === 'idle') return false; // l'écrin attend, immobile
     if (state !== 'anim') return false;
@@ -123,20 +123,21 @@ async function playIntroInner(app, ui, theme) {
     // couvercle : se soulève à la verticale (comme sur la charte, « ouvert ») et quitte l'écran par le haut
     const kLid = seg(time, 0, T.lid1), eLid = kLid * kLid * (3 - 2 * kLid);
     box.lid.position.y = box.hb + eLid * lidLift;
-    // bague : sort de l'écrin et rejoint sa pose d'origine (position + orientation)
-    const kRing = ease(seg(time, T.ring0, T.ring1));
-    root.position.y = startY - L * (1 - kRing);
-    root.rotation.y = (1 - kRing) * -1.6;
-    // caméra : rejoint la vue d'accueil (aucune coupure à la fin)
-    const kc = ease(seg(time, T.cam0, T.cam1));
+    // bague : sort de l'écrin (hauteur) pendant qu'elle tourne
+    root.position.y = startY - L * (1 - smoother(seg(time, T.ring0, T.ring1)));
+    // caméra et rotation de la bague : une seule progression, pour un mouvement continu jusqu'à la vue d'accueil
+    const kc = smoother(seg(time, T.ring0, T.cam1));
     if (cam) {
-      const tgt = cam.t0.clone().lerp(cam.finalTarget, kc);
-      const off = cam.o0.clone().applyQuaternion(idQ.clone().slerp(cam.q, kc)).setLength(cam.d0 + (cam.d1 - cam.d0) * kc);
+      const m = orbitAt(kc, cam.from, cam.to);
+      root.rotation.y = m.ringY;
+      tgt.lerpVectors(cam.t0, cam.finalTarget, kc);
+      off.setFromSpherical(sph.set(m.radius, m.phi, m.theta));
       viewer.controls.target.copy(tgt); viewer.camera.position.copy(tgt).add(off);
+      viewer.camera.lookAt(tgt); // controls.update() est déjà passé : sans cela, la caméra viserait avec une image de retard
       if (sh && shSave) { sh.position.lerpVectors(shBox.p, shSave.p, kc); sh.scale.lerpVectors(shBox.s, shSave.s, kc); }
     }
     // écrin et lumière d'ambiance : s'effacent doucement (la lumière touche aussi la bague, elle ne doit pas « sauter »)
-    const f = ease(seg(time, T.fade0, T.fade1));
+    const f = smoother(seg(time, T.fade0, T.fade1));
     key.intensity = KEY * (1 - f);
     if (f > 0) { box.setOpacity(1 - f); box.group.position.y = boxY0 - S * 0.12 * f; }
     if (time >= T.end) finish();
