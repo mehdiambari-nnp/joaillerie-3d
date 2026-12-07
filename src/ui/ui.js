@@ -15,7 +15,7 @@ import { gemIconUrl } from '../materials/gemicon.js';
 import { METALS, FINISHES, GEMS, GEM_GROUPS, CUSTOM, byId, describeAssignment, swatchOf, hexToHsl, hslToHex, validHex } from '../materials/library.js';
 import { ENVIRONMENTS } from '../core/environments.js';
 import { LabPanel } from './lab-panel.js';
-import { LAB, listLabs, sanitizeLight, initLabs, refreshLabs } from '../materials/lab.js';
+import { LAB, labPack, listLabs, sanitizeLight, initLabs, refreshLabs } from '../materials/lab.js';
 import { renderThumbnails } from '../materials/thumbnails.js';
 import { prefs, buildShareUrl, sharePayload, shareId } from '../state/store.js';
 import { newId, thumbnail } from '../projects/projects.js';
@@ -309,6 +309,18 @@ export class UI {
       <span class="b" style="--sw:${item.swatch ?? '#bbb'};${url ? `--img:url(${url})` : ''}"></span><span class="n">${esc(item.name)}</span></button>`;
   }
 
+  /** Bille 3D d'une texture de l'Atelier d'or (rendue à la demande, mise en cache tant que ses réglages ne changent pas). */
+  labThumb(p) {
+    const key = p.id + labPack(p.l), c = (this._labThumbs ||= new Map());
+    if (!c.has(key)) {
+      const k = (x) => x.id + labPack(x.l);
+      const todo = listLabs().filter((x) => !c.has(k(x))); // toutes les textures encore sans bille : un seul contexte WebGL
+      for (const x of todo) c.set(k(x), ''); // évite de réessayer en boucle si le rendu échoue
+      try { const out = renderThumbnails(112, todo, true).labs; for (const x of todo) if (out[x.id]) c.set(k(x), out[x.id]); } catch { /* repli : pastille de couleur */ }
+    }
+    return c.get(key) || '';
+  }
+
   /** Pierres : pastilles de couleur groupées par famille, sans nom d'espèce. */
   gemDots(list, sameM) {
     const dot = (item, pressed, extra = '') => {
@@ -378,7 +390,7 @@ export class UI {
         + this.gemDots(list, sameM) + `<p class="gem-none" data-r="gemnone" hidden>${esc(t('gemNoMatch'))}</p>` + (customOn ? `<button class="dot custom-dot" role="option" data-mat="${CUSTOM}" aria-label="${t('customColor')}" aria-pressed="${sameM === CUSTOM}" title="${t('customColor')}"><span></span></button>` : '')
       : list.map((m) => this.ball(m, 'metals', m.id === sameM)).join('')
         + (customOn ? `<button class="ball" role="option" data-mat="${CUSTOM}" aria-label="${t('customColor')}" aria-pressed="${sameM === CUSTOM}" title="${t('customColor')}"><span class="b custom-b"></span><span class="n">${t('customColor')}</span></button>` : '')
-        + (!allowed ? listLabs().map((p) => `<button class="ball" role="option" data-labpick="${p.id}" aria-label="${esc(p.name)}" aria-pressed="${sameM === LAB && assigns.every((x) => x.l?.n === p.name)}" title="${esc(p.name)}"><span class="b" style="--sw:${p.l.color}"></span><span class="n">${esc(p.name)}</span></button>`).join('')
+        + (!allowed ? listLabs().map((p) => `<button class="ball" role="option" data-labpick="${p.id}" aria-label="${esc(p.name)}" aria-pressed="${sameM === LAB && assigns.every((x) => x.l?.n === p.name)}" title="${esc(p.name)}"><span class="b" style="--sw:${p.l.color};${this.labThumb(p) ? `--img:url(${this.labThumb(p)})` : ''}"></span><span class="n">${esc(p.name)}</span></button>`).join('')
           + `<button class="ball" data-lab-open aria-label="${t('labOpen')}" title="${t('labOpen')}"><span class="b lab-b">✦</span><span class="n">${t('labOpen')}</span></button>` : '');
     const fin = kind === 'metal'
       ? `<div class="finish-seg" role="group" aria-label="${t('finishes')}">${FINISHES.map((f) => {
@@ -520,6 +532,7 @@ export class UI {
   onClick(e) {
     const app = this.app;
     const tgt = e.target;
+    if (tgt.closest('.bo')) return; // le backoffice gère ses propres clics (ses data-a="open"/"share"… ne sont pas ceux de l'éditeur)
     if (tgt.closest('[data-lab-open]')) { this.lab.open(); return; }
     const lp = tgt.closest('[data-labpick]');
     if (lp) {
@@ -856,6 +869,7 @@ export class UI {
     const app = this.app, s = this.svc;
     if (!app.model || !s.last) return;
     name = String(name || '').trim() || (app.model.meta.fileName || t('projectDefault')).replace(/\.[^.]+$/, '');
+    this.toast(t('projectSaving'), 1600); // capture HD + envoi : quelques secondes
     try {
       let thumb = null; // vignette toujours en 3/4, quel que soit l'angle de la caméra du joaillier
       try { await withoutHighlight(app, async () => { thumb = await thumbnail(await app.viewer.capture({ scale: 2, background: BG[this.bg], view: [0.62, 0.45, 0.64] })); }); } catch { /* vignette facultative */ }
@@ -863,6 +877,8 @@ export class UI {
       await (await s.cloud()).projects.save({ id, name, modelName: s.last.name, modelId: app.modelId, options: s.options || {}, config: app.config(), env: app.viewer.envId, envRot: Math.round((app.viewer.scene.environmentRotation.y * 180) / Math.PI), thumb }, s.last.buffer);
       s.projectId = id; s.projectName = name;
       this.toast(t('projectSaved'));
+      // pages du backoffice ouvertes (Projets, tableau de bord, joailliers) : rechargées avec la nouvelle vignette, même ouvertes pendant l'enregistrement
+      document.dispatchEvent(new CustomEvent('rc:project-saved', { detail: { id } }));
     } catch (e) { console.warn(e); this.toast(t('projectsUnavailable')); }
   }
 
@@ -1014,14 +1030,17 @@ export class UI {
     const d = this.html('');
     const draw = () => {
       d.innerHTML = `<div class="row"><input type="text" data-r="vname" placeholder="${t('variantName')}" maxlength="40"><button class="btn primary" data-s="save">${t('saveVariant')}</button></div>
-        <ul style="list-style:none;padding:0">${app.variants.map((v) => `<li class="row"><strong style="flex:1">${esc(v.name)}</strong><button class="btn small" data-s="apply" data-id="${esc(v.id)}">${t('apply')}</button><button class="btn small" data-s="del" data-id="${esc(v.id)}">${t('delete')}</button></li>`).join('')}</ul>`;
+        <ul style="list-style:none;padding:0">${app.variants.map((v) => `<li class="row"><strong style="flex:1">${esc(v.name)}</strong><button class="btn small" data-s="apply" data-id="${esc(v.id)}">${t('apply')}</button><button class="btn small" data-s="upd" data-id="${esc(v.id)}">${t('updateVariant')}</button><button class="btn small" data-s="del" data-id="${esc(v.id)}">${t('delete')}</button></li>`).join('')}</ul>`;
     };
     draw();
+    // Un projet ouvert est réenregistré aussitôt : les variantes ne sont conservées qu'avec le projet.
+    const persist = () => { if (this.svc.projectId) this.saveCurrentProject(false, this.svc.projectName); };
     d.addEventListener('click', (e) => {
       const b = e.target.closest('[data-s]'); if (!b) return;
-      if (b.dataset.s === 'save') { app.saveVariant($('[data-r=vname]', d).value.trim() || `Variante ${app.variants.length + 1}`); draw(); }
+      if (b.dataset.s === 'save') { app.saveVariant($('[data-r=vname]', d).value.trim() || `Variante ${app.variants.length + 1}`); draw(); persist(); }
+      if (b.dataset.s === 'upd') { app.updateVariant(b.dataset.id); draw(); persist(); }
       if (b.dataset.s === 'apply') { app.applyVariant(b.dataset.id); this.dlg.close(); }
-      if (b.dataset.s === 'del') { app.deleteVariant(b.dataset.id); draw(); }
+      if (b.dataset.s === 'del') { app.deleteVariant(b.dataset.id); draw(); persist(); }
     });
     this.openDialog(t('variants'), d);
   }
