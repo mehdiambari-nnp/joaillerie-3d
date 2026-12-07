@@ -137,7 +137,7 @@ export const trackedLinkRef = (hash) => /[#&]l=([a-f0-9]{20})(?:&|$)/.exec(hash 
 export function cleanVariants(v) {
   if (!Array.isArray(v)) return [];
   return v.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string' && x.snap && typeof x.snap === 'object')
-    .map((x) => ({ id: x.id.replace(/[^\w-]/g, '').slice(0, 40), name: x.name.slice(0, 40), snap: x.snap }))
+    .map((x) => ({ id: x.id.replace(/[^\w-]/g, '').slice(0, 40), name: x.name.slice(0, 40), snap: x.snap, ...(x.shown === true ? { shown: true } : {}) }))
     .filter((x) => x.id);
 }
 

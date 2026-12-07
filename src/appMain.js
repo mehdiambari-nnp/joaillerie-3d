@@ -128,6 +128,7 @@ export async function startApp({ root, params, pending, shareFailed, tracking, h
   introPending = false;
   app.viewer.requestBake(); // l'intro masque la bague : ombre de contact et reflets calculés une fois l'écrin retiré
   if (app.model) app.model.root.visible = true; // filet de sécurité (intro ignorée ou en erreur)
+  ui.versionImages?.(); // lien client à versions : photos de la bague dans le carrousel
   ui.onboard();
   ui.changelog();
   const invite = parseInviteHash(location.hash);

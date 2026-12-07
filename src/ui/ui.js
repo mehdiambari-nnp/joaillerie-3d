@@ -15,7 +15,7 @@ import { gemIconUrl } from '../materials/gemicon.js';
 import { METALS, FINISHES, GEMS, GEM_GROUPS, CUSTOM, byId, describeAssignment, swatchOf, hexToHsl, hslToHex, validHex } from '../materials/library.js';
 import { ENVIRONMENTS } from '../core/environments.js';
 import { LabPanel } from './lab-panel.js';
-import { versionBar, versionPicker, pickedIds, selectVersions } from './versions.js';
+import { versionBar, versionPicker, pickedIds, selectVersions, shownIds, fillImages } from './versions.js';
 import { SHARE_MAX } from '../state/store.js';
 import { LAB, labPack, listLabs, sanitizeLight, initLabs, refreshLabs } from '../materials/lab.js';
 import { renderThumbnails } from '../materials/thumbnails.js';
@@ -913,7 +913,7 @@ export class UI {
   selectVersions(ids) { return selectVersions(this.app, ids); }
 
   /** Carrousel des versions (lien client). */
-  mountVersions(versions) { versionBar(this, versions); }
+  mountVersions(versions) { this.versionImages = versionBar(this, versions); }
 
   /** Lien court (#s=<12 caractères>) : la configuration est déposée sur le serveur. Repli : lien long si le dépôt échoue. */
   async shortShareUrl(client, remote, versions = []) {
@@ -964,7 +964,8 @@ export class UI {
     const rights = await Promise.resolve(cloud.workspaces?.rights?.()).catch(() => null);
     const noClient = !!rights && !rights.createLinks; // le propriétaire de l'atelier n'a pas donné le droit de créer des liens clients
     const tracked = !!cloud.links && !!cloud.auth.user; // Firebase : lien client SUIVI (un par envoi) ; sinon lien classique
-    const urls = { client: tracked ? null : await this.shortShareUrl(true, remote), jeweler: await this.shortShareUrl(false, remote) };
+    const preset = noClient ? [] : selectVersions(this.app, shownIds(this.app));
+    const urls = { client: tracked ? null : await this.shortShareUrl(true, remote, preset).catch(() => ''), jeweler: await this.shortShareUrl(false, remote) };
     const field = (k, label) => `<p class="palette-title">${label}</p>
       <input type="url" readonly value="${esc(urls[k])}" data-r="shareurl-${k}" aria-label="${esc(label)}">
       <div class="row"><button class="btn ${k === 'client' ? 'primary' : ''}" data-s="copy" data-k="${k}">${t('copyLink')}</button>
@@ -1071,9 +1072,12 @@ export class UI {
     const d = this.html('');
     const draw = () => {
       d.innerHTML = `<div class="row"><input type="text" data-r="vname" placeholder="${t('variantName')}" maxlength="40"><button class="btn primary" data-s="save">${t('saveVariant')}</button></div>
-        <ul style="list-style:none;padding:0">${app.variants.map((v) => `<li class="row"><strong style="flex:1">${esc(v.name)}</strong><button class="btn small" data-s="apply" data-id="${esc(v.id)}">${t('apply')}</button><button class="btn small" data-s="upd" data-id="${esc(v.id)}">${t('updateVariant')}</button><button class="btn small" data-s="del" data-id="${esc(v.id)}">${t('delete')}</button></li>`).join('')}</ul>`;
+        <p class="muted tiny">${t(this.svc.projectId ? 'variantsShownHint' : 'variantsNeedProject')}</p>
+        <ul class="vlist">${app.variants.map((v) => `<li><span class="vsw"></span><div class="vmain"><strong>${esc(v.name)}</strong>
+          <label><input type="checkbox" data-shown="${esc(v.id)}"${v.shown ? ' checked' : ''}><span>${t('variantShown')}</span></label>
+          <div class="row"><button class="btn small" data-s="apply" data-id="${esc(v.id)}">${t('apply')}</button><button class="btn small" data-s="upd" data-id="${esc(v.id)}">${t('updateVariant')}</button><button class="btn small" data-s="del" data-id="${esc(v.id)}">${t('delete')}</button></div></div></li>`).join('')}</ul>`;
+      fillImages(app, selectVersions(app, app.variants.map((v) => v.id)), [...d.querySelectorAll('.vlist .vsw')]);
     };
-    draw();
     // Un projet ouvert est réenregistré aussitôt : les variantes ne sont conservées qu'avec le projet.
     const persist = () => { if (this.svc.projectId) this.saveCurrentProject(false, this.svc.projectName); };
     d.addEventListener('click', (e) => {
@@ -1083,7 +1087,12 @@ export class UI {
       if (b.dataset.s === 'apply') { app.applyVariant(b.dataset.id); this.dlg.close(); }
       if (b.dataset.s === 'del') { app.deleteVariant(b.dataset.id); draw(); persist(); }
     });
+    d.addEventListener('change', (e) => {
+      const id = e.target.dataset?.shown;
+      if (id) { app.setVariantShown(id, e.target.checked); persist(); }
+    });
     this.openDialog(t('variants'), d);
+    draw(); // après l'ouverture : les vignettes ne sont photographiées que pour des éléments affichés
   }
 
   openReport() {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sharePayload, parseShareJson, parseShareHash, buildShareUrl, MAX_VERSIONS } from '../../src/state/store.js';
+import { sharePayload, parseShareJson, parseShareHash, buildShareUrl, cleanVariants, MAX_VERSIONS } from '../../src/state/store.js';
 
 const opts = { modelId: 'm', assign: { p1: { m: 'yellow', f: 'polish' } }, env: 'studio', envRot: 0, hidden: [], client: true };
 const v = (name, m, extra = {}) => ({ name, assign: { p1: { m, f: 'polish' } }, hidden: [], light: null, ...extra });
@@ -28,5 +28,12 @@ describe('lien à plusieurs versions', () => {
     expect(r.versions).toHaveLength(MAX_VERSIONS);
     expect(r.versions[0].name).toHaveLength(40);
     expect(r.versions[0].hidden).toEqual(['p1']);
+  });
+});
+
+describe('variantes montrées au client', () => {
+  it('le réglage est conservé avec le projet, uniquement s’il est activé', () => {
+    const r = cleanVariants([{ id: 'a', name: 'A', snap: {}, shown: true }, { id: 'b', name: 'B', snap: {}, shown: 'oui' }]);
+    expect(r.map((v) => v.shown)).toEqual([true, undefined]);
   });
 });

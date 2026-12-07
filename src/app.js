@@ -312,6 +312,37 @@ export class Configurator extends Emitter {
     this.viewer.setLight(light ?? { n: 1, x: 1 });
   }
 
+  /**
+   * Photo (PNG carré cadré sur la bague, vue 3/4) d'une version sans rien changer à l'écran : la version est appliquée, rendue puis l'état
+   * restauré DANS LA MÊME TÂCHE (viewer.capture dessine de façon synchrone), le navigateur n'affiche donc jamais l'état intermédiaire.
+   */
+  captureVersion({ assign, hidden, light }) {
+    const keep = { assign: this.assign, hidden: this.hidden, selection: this.selection, hover: this.hover, light: this.viewer.getLight() };
+    const paint = (a, h) => {
+      this.assign = a; this.hidden = h;
+      for (const p of this.pieces) { p.mesh.visible = !h.has(p.id); if (a[p.id]) this._ensureMaterial(p, false); }
+    };
+    try {
+      this.selection = new Set(); this.hover = null; this._refreshHighlight();
+      this.viewer.setLight(light ?? { n: 1, x: 1 });
+      this.assign = JSON.parse(JSON.stringify(assign)); this._normalizeAll();
+      paint(this.assign, new Set(hidden || []));
+      return this.viewer.capture({ scale: 2, view: [0.62, 0.45, 0.64], crop: true });
+    } finally {
+      paint(keep.assign, keep.hidden);
+      this.viewer.setLight(keep.light);
+      this.selection = keep.selection; this.hover = keep.hover; this._refreshHighlight();
+    }
+  }
+
+  /** Variante proposée au client (cochée d'avance dans « Partager », enregistrée avec le projet). */
+  setVariantShown(id, shown) {
+    const v = this.variants.find((x) => x.id === id);
+    if (!v) return;
+    v.shown = !!shown;
+    this.emit('variants');
+  }
+
   saveVariant(name) {
     this.variants.push({ id: 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, snap: this._variantSnap() });
     this.emit('variants');

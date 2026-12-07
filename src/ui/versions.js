@@ -3,6 +3,7 @@ import { t } from './i18n.js';
 import { swatchOf } from '../materials/library.js';
 import { MAX_VERSIONS } from '../state/store.js';
 import { esc } from './pages/util.js';
+import { thumbnail } from '../projects/projects.js';
 
 export const CURRENT = '__current'; // la configuration affichée, sans l'avoir enregistrée comme variante
 
@@ -15,10 +16,30 @@ export function selectVersions(app, ids) {
   }).filter(Boolean);
 }
 
-/** Cases à cocher du dialogue « Partager » (rien si aucune variante enregistrée). Rien n'est coché : le lien reste celui d'une seule version. */
+/** Variantes activées pour le client, dans l'ordre du projet (8 au maximum). */
+export const shownIds = (app) => app.variants.filter((v) => v.shown).slice(0, MAX_VERSIONS).map((v) => v.id);
+
+/**
+ * Remplace les pastilles par des photos de la bague, une version à la fois (le fil principal reste disponible entre deux).
+ * `slots` : éléments `.vsw`, dans l'ordre de `versions`. En cas d'échec, la pastille reste.
+ */
+export async function fillImages(app, versions, slots) {
+  for (let i = 0; i < versions.length; i++) {
+    await new Promise((r) => setTimeout(r, 30));
+    if (!slots[i]?.isConnected || !versions[i]) continue;
+    try {
+      const img = new Image(); img.alt = ''; img.className = 'vimg';
+      img.src = await thumbnail(await app.captureVersion(versions[i]), 192);
+      slots[i].replaceWith(img);
+    } catch (e) { console.warn('Vignette de version impossible', e); }
+  }
+}
+
+/** Cases à cocher du dialogue « Partager » (rien si aucune variante enregistrée) ; les variantes activées sont cochées d'avance. */
 export function versionPicker(app) {
   if (!app.variants.length) return '';
-  const box = (id, name) => `<label><input type="checkbox" data-version="${esc(id)}"><span>${esc(name)}</span></label>`;
+  const on = shownIds(app);
+  const box = (id, name) => `<label><input type="checkbox" data-version="${esc(id)}"${on.includes(id) ? ' checked' : ''}><span>${esc(name)}</span></label>`;
   return `<fieldset class="vpick"><legend class="palette-title">${esc(t('versionsTitle'))}</legend><p class="muted tiny">${esc(t('versionsHint'))}</p>
     ${app.variants.map((v) => box(v.id, v.name)).join('')}${box(CURRENT, t('versionCurrent'))}</fieldset>`;
 }
@@ -72,4 +93,6 @@ export function versionBar(ui, versions) {
     e.preventDefault(); e.stopPropagation(); show(to); buttons[cur].focus();
   });
   panel.insertBefore(nav, panel.querySelector('.actions'));
+  // photos de la bague : appelé une fois l'écrin retiré (appMain), la bague doit être en place
+  return () => fillImages(ui.app, versions, buttons.map((b) => b.querySelector('.vsw')));
 }

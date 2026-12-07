@@ -199,6 +199,11 @@ step('Lien client à plusieurs versions');
   await p.waitForTimeout(500);
   st = await state();
   ok(st.on === 1 && st.m === 'rose' && st.light === 1.4 && st.mark === 1, `2e version affichée sans rechargement, avec son éclairage (${JSON.stringify(st)})`);
+  await p.waitForFunction(() => document.querySelectorAll('.versions img.vimg').length === 2, null, { timeout: 90000 });
+  st = await state();
+  ok(st.on === 1 && st.m === 'rose' && st.light === 1.4, 'images de la bague dans le carrousel, sans changer la version affichée');
+  ok(await p.evaluate(() => { const [x, y] = [...document.querySelectorAll('.versions img.vimg')].map((i) => i.src); return x !== y; }), 'chaque version a sa propre image');
+  await p.waitForTimeout(3000);
   await p.screenshot({ path: OUT + 'e2e-versions.png' });
   await p.locator('.versions button[aria-pressed=true]').press('ArrowRight');
   await p.waitForTimeout(500);
@@ -217,6 +222,15 @@ step('Lien client à plusieurs versions');
     return { before, after: input().value };
   });
   ok(!!dlg.after && dlg.after !== dlg.before, 'Partager : les versions cochées changent le lien client');
+  const shown = await page.evaluate(async () => {
+    __rc.ui.openVariants();
+    for (const b of document.querySelectorAll('[data-shown]')) { b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); }
+    return __rc.app.variants.every((v) => v.shown);
+  });
+  await page.waitForFunction(() => document.querySelectorAll('.vlist img.vimg').length === 2, null, { timeout: 90000 });
+  await page.screenshot({ path: OUT + 'e2e-variants.png' });
+  const pre = await page.evaluate(async () => { await __rc.ui.openShare(); return [...document.querySelectorAll('[data-version]:checked')].length; });
+  ok(shown && pre === 2, 'variantes « Montrer au client » : cochées d’avance dans Partager');
   await browser.close();
 }
 
