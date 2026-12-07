@@ -37,3 +37,23 @@ describe('variantes montrées au client', () => {
     expect(r.map((v) => v.shown)).toEqual([true, undefined]);
   });
 });
+
+// Liens générés par la version en production AVANT les versions multiples (0.10.2) et figés tels quels : un lien déjà envoyé à un
+// client doit toujours s'ouvrir à l'identique. NE PAS régénérer ces chaînes : si ce test échoue, c'est la lecture qui a cassé.
+describe('liens déjà envoyés', () => {
+  const OLD_JSON = "{\"v\":1,\"model\":\"MAQUETTE_GEMV.fbx\",\"a\":[[[\"p01\"],\"custom\",\"hammered\",\"#3355aa\"],[[\"p02\",\"p03\",\"p05\"],\"green-emerald\"],[[\"p04\",\"p06\",\"p07\",\"p08\",\"p09\",\"p10\",\"p11\",\"p12\",\"p13\",\"p14\",\"p15\",\"p16\",\"p17\",\"p21\",\"p22\",\"p23\",\"p24\",\"p25\",\"p26\",\"p27\"],\"rose\",\"hammered\"]],\"e\":\"joaillier\",\"r\":90,\"h\":[\"p04\"],\"i\":[1.3,1.1],\"k\":1}";
+  const OLD_HASH = "#c=N4IgbiBcCMA0IFsD2ATApgGyiAsgQQEUBVAUQBUySB9AcRJwDUA6AMwCMAPEeAQygG1BIAA4AGaCAC68AMYBXAM4AXJAm4gAFjwQI0AJzQp1AYgDMpgKwWefaULEAmdWNPPRFqfADmBtADsAWjRdPR4MIzt+EVEAFjcANjcAdjcADjcATmdoUWyJeGFoJwLoVxK4ko8SxJKUgod8kQdiprKmiqaqppqmlOkQPSQFNHUtHX1DKX6RyBAAKyQeAEsMDCX9dT0oDNF4DQFouP6lgWgmU1gz6H6AayhoAF8gA";
+  it('lien court / suivi et lien long : même configuration, sans carrousel', () => {
+    for (const r of [parseShareJson(OLD_JSON), parseShareHash(OLD_HASH)]) {
+      expect(r.client).toBe(true);
+      expect(r.versions).toBeNull();
+      expect(r.hidden).toEqual(['p04']);
+      expect(r.light).toEqual({ n: 1.3, x: 1.1 });
+      expect(r.envRot).toBe(90);
+      expect(Object.keys(r.assign)).toHaveLength(24);
+      expect(Object.values(r.assign).filter((a) => a.m === 'rose' && a.f === 'hammered').length).toBeGreaterThan(0);
+      expect(Object.values(r.assign).filter((a) => a.m === 'custom' && a.c === '#3355aa')).toHaveLength(1);
+      expect(Object.values(r.assign).filter((a) => a.m === 'green-emerald').length).toBeGreaterThan(0);
+    }
+  });
+});
