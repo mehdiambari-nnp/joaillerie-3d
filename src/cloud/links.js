@@ -21,11 +21,11 @@ export function createLinks(db, auth, me, workspaces) {
 
   const api = {
     /** Crée un lien client suivi : partie publique + fiche privée, en une écriture groupée. */
-    async create({ json, label = '', note = '', expires = null, modelName = '', modelId = '', thumb = null }) {
+    async create({ json, label = '', note = '', expires = null, modelName = '', modelId = '', thumb = null, versions = [] }) {
       const id = hex(10), now = Date.now(), b = writeBatch(db);
       const u = me();
       b.set(pub(id), { p: json, owner: ws(), enabled: true, expires, created: now, by: u.uid });
-      b.set(priv(id), { by: u.uid, byName: u.name || '', label: String(label).trim().slice(0, 120), note: String(note).slice(0, 1000), modelName: String(modelName).slice(0, 200), modelId: String(modelId).slice(0, 200), thumb, enabled: true, expires, created: now });
+      b.set(priv(id), { by: u.uid, byName: u.name || '', label: String(label).trim().slice(0, 120), note: String(note).slice(0, 1000), modelName: String(modelName).slice(0, 200), modelId: String(modelId).slice(0, 200), thumb, versions, enabled: true, expires, created: now });
       await b.commit();
       return { id, url: linkUrl(id) };
     },

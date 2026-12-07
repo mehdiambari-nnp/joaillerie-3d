@@ -118,7 +118,12 @@ export async function mount(ctx) {
     else if (a === 'qr') { const img = el.querySelector('img.qr'); if (img.hidden) { img.hidden = false; qrDataUrl(linkUrl(id)).then((u) => { img.src = u; }).catch(() => {}); } else img.hidden = true; }
     else if (a === 'toggle' && l) act(() => cloud.links.update(id, { enabled: linkStatus(l) !== 'active' ? true : false }), linkStatus(l) === 'active' ? t('linkDisabledOk') : t('linkEnabledOk'));
     else if (a === 'delete' && l) { S.open = null; S.links = S.links.filter((x) => x.id !== id); render(); ui.undoToast(t('linkDeletedOk'), async () => { try { await cloud.links.remove(id); } catch (err) { console.warn(err); ui.toast(t('errorGeneric')); } load(); }, load); }
-    else if (a === 'refresh' && l) { if (confirm(t('linkRefreshAsk'))) act(async () => { await cloud.links.update(id, { json: await ui.clientPayloadJson() }); }, t('linkRefreshedOk')); }
+    else if (a === 'refresh' && l) {
+      // lien à versions : on reprend les MÊMES variantes ; si l'une manque (autre bague ouverte), on ne touche à rien
+      const ids = (l.versions || []).map((v) => v.id), versions = ui.selectVersions(ids);
+      if (versions.length !== ids.length) ui.toast(t('versionsMissing'), 6000);
+      else if (confirm(t('linkRefreshAsk'))) act(async () => { await cloud.links.update(id, { json: await ui.clientPayloadJson(undefined, versions) }); }, t('linkRefreshedOk'));
+    }
   };
   const onSubmit = (e) => {
     e.preventDefault();

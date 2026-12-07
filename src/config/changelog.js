@@ -2,6 +2,15 @@
 // À chaque nouvelle version : ajouter une entrée ici (la fenêtre « Nouveautés » s'affiche une fois par visiteur).
 export const CHANGELOG = [
   {
+    version: '0.11.0', date: '2026-12-07',
+    fr: [
+      'Lien client à plusieurs versions : cochez les variantes à montrer dans « Partager », votre client passe de l’une à l’autre dans un carrousel en bas de la page',
+    ],
+    en: [
+      'Client link with several versions: tick the variants to show in “Share”, your client switches between them in a carousel at the bottom of the page',
+    ],
+  },
+  {
     version: '0.10.2', date: '2026-11-25',
     fr: [
       'Mise à jour d’un projet : la vignette est renouvelée partout (Projets, tableau de bord, joailliers), même si la page était ouverte pendant l’enregistrement ; « Enregistrement du projet… » s’affiche le temps de l’envoi',

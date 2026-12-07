@@ -40,6 +40,7 @@ export async function startApp({ root, params, pending, shareFailed, tracking, h
       if (pending && pending.modelId === modelId) {
         if (pending.env) app.viewer.setEnvironment(pending.env);
         if (pending.envRot != null) app.viewer.setEnvironmentRotation(pending.envRot);
+        if (pending.client && pending.versions) ui.mountVersions(pending.versions); // carrousel des versions en bas de page
         pending = null;
         app.exploder.assembleNow(); // un lien de partage s'ouvre toujours bague assemblée, jamais éclatée
       }

@@ -304,14 +304,23 @@ export class Configurator extends Emitter {
   undo() { const s = this.history.undo(); if (s) { this.restore(s); this.emit('history'); } }
   redo() { const s = this.history.redo(); if (s) { this.restore(s); this.emit('history'); } }
 
+  _variantSnap() { return JSON.parse(JSON.stringify({ ...this.snapshot(), light: this.viewer.getLight() })); }
+
+  /** Lien client à plusieurs versions : affiche une version (matières, pièces masquées, éclairage), sans historique ni rechargement. */
+  showVersion({ assign, hidden, light }) {
+    this.restore({ assign, hidden });
+    this.viewer.setLight(light ?? { n: 1, x: 1 });
+  }
+
   saveVariant(name) {
-    this.variants.push({ id: 'v' + Date.now().toString(36), name, snap: JSON.parse(JSON.stringify(this.snapshot())) });
+    this.variants.push({ id: 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, snap: this._variantSnap() });
     this.emit('variants');
   }
   applyVariant(id) {
     const v = this.variants.find((x) => x.id === id);
     if (!v) return;
     this.restore(v.snap);
+    if (v.snap.light) this.viewer.setLight(v.snap.light);
     this.history.push(this.snapshot());
     this.emit('history');
   }
@@ -319,7 +328,7 @@ export class Configurator extends Emitter {
   updateVariant(id) {
     const v = this.variants.find((x) => x.id === id);
     if (!v) return;
-    v.snap = JSON.parse(JSON.stringify(this.snapshot()));
+    v.snap = this._variantSnap();
     this.emit('variants');
   }
   deleteVariant(id) { this.variants = this.variants.filter((v) => v.id !== id); this.emit('variants'); }

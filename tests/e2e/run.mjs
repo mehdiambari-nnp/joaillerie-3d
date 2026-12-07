@@ -161,6 +161,65 @@ ok(rt.arSize[0] < 0.06 && rt.arSize[0] > 0.01, `échelle réelle de la scène AR
 ok(logs.errors.length === 0, 'aucune erreur console (bureau) ' + JSON.stringify(logs.errors));
 await browser.close();
 
+// ---------- Lien client à plusieurs versions : carrousel ----------
+step('Lien client à plusieurs versions');
+{
+  browser = await launch();
+  ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'fr-FR' });
+  await ctx.addInitScript(init);
+  page = await ctx.newPage(); logs = collect(page);
+  await page.goto(url + q);
+  await waitModel(page);
+  const made = await page.evaluate(async () => {
+    const a = __rc.app, ids = a.pieces.filter((p) => p.kind === 'metal').map((p) => p.id);
+    a.applyMaterial(ids, { m: 'yellow' }); a.saveVariant('Or jaune');
+    a.applyMaterial(ids, { m: 'rose' }); a.viewer.setLight({ n: 1.4, x: 1 }); a.saveVariant('Or rose');
+    const picked = __rc.ui.selectVersions(a.variants.map((v) => v.id));
+    return { link: await __rc.ui.shortShareUrl(true, null, picked), id: ids[0], one: await __rc.ui.shortShareUrl(true, null, []) };
+  });
+  const open = async (link) => {
+    const p = await ctx.newPage(); const l = collect(p);
+    await p.goto(link);
+    await waitModel(p);
+    await p.waitForTimeout(500);
+    if (await p.locator('.intro-open').count()) await p.locator('.intro-open').click();
+    await p.waitForFunction(() => !document.querySelector('.app').dataset.intro, null, { timeout: 60000 });
+    return { p, l };
+  };
+  const { p, l } = await open(made.link);
+  const state = () => p.evaluate((id) => ({
+    n: document.querySelectorAll('.versions button').length,
+    on: [...document.querySelectorAll('.versions button')].findIndex((b) => b.getAttribute('aria-pressed') === 'true'),
+    m: __rc.app.assign[id].m, light: __rc.app.viewer.getLight().n, mark: window.__mark,
+  }), made.id);
+  await p.evaluate(() => { window.__mark = 1; });
+  let st = await state();
+  ok(st.n === 2 && st.on === 0 && st.m === 'yellow', `carrousel à 2 versions, la première affichée (${JSON.stringify(st)})`);
+  await p.evaluate(() => document.querySelectorAll('.versions button')[1].click());
+  await p.waitForTimeout(500);
+  st = await state();
+  ok(st.on === 1 && st.m === 'rose' && st.light === 1.4 && st.mark === 1, `2e version affichée sans rechargement, avec son éclairage (${JSON.stringify(st)})`);
+  await p.screenshot({ path: OUT + 'e2e-versions.png' });
+  await p.locator('.versions button[aria-pressed=true]').press('ArrowRight');
+  await p.waitForTimeout(500);
+  st = await state();
+  ok(st.on === 0 && st.m === 'yellow' && st.light === 1, 'flèche droite : retour à la première version');
+  ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('.versions button')].every((b) => { const r = b.getBoundingClientRect(); return r.height >= 44 && r.bottom <= innerHeight && r.width >= 44; })), 'mobile : boutons visibles et assez grands, pas de défilement de page');
+  ok(l.errors.length === 0, 'aucune erreur console (versions) ' + JSON.stringify(l.errors));
+  const single = await open(made.one);
+  ok(await single.p.evaluate(() => !document.querySelector('.versions')), 'lien à une seule configuration : pas de carrousel');
+  // dialogue « Partager » : cocher deux variantes met à jour le lien client
+  const dlg = await page.evaluate(async () => {
+    await __rc.ui.openShare();
+    const input = () => document.querySelector('[data-r=shareurl-client]'), before = input().value;
+    for (const b of [...document.querySelectorAll('[data-version]')].slice(0, 2)) { b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); }
+    await new Promise((r) => setTimeout(r, 1500));
+    return { before, after: input().value };
+  });
+  ok(!!dlg.after && dlg.after !== dlg.before, 'Partager : les versions cochées changent le lien client');
+  await browser.close();
+}
+
 // ---------- 4. iPhone (viewport + tactile) ----------
 step('iPhone 17 Pro Max (émulation)');
 browser = await launch();

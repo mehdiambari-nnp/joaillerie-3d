@@ -15,6 +15,8 @@ import { gemIconUrl } from '../materials/gemicon.js';
 import { METALS, FINISHES, GEMS, GEM_GROUPS, CUSTOM, byId, describeAssignment, swatchOf, hexToHsl, hslToHex, validHex } from '../materials/library.js';
 import { ENVIRONMENTS } from '../core/environments.js';
 import { LabPanel } from './lab-panel.js';
+import { versionBar, versionPicker, pickedIds, selectVersions } from './versions.js';
+import { SHARE_MAX } from '../state/store.js';
 import { LAB, labPack, listLabs, sanitizeLight, initLabs, refreshLabs } from '../materials/lab.js';
 import { renderThumbnails } from '../materials/thumbnails.js';
 import { prefs, buildShareUrl, sharePayload, shareId } from '../state/store.js';
@@ -894,15 +896,37 @@ export class UI {
     await joinFlow(this, c, token, () => { this.svc.projectId = null; this.openBackoffice('projects'); });
   }
 
+  /** Options d'un lien : la configuration affichée, ou les versions choisies (la première sert de base). */
+  shareOpts(client, remote, versions = []) {
+    const a = this.app, first = versions[0];
+    return { client, remote, modelId: a.modelId, assign: first?.assign ?? a.assign, hidden: first?.hidden ?? [...a.hidden], env: a.viewer.envId, envRot: Math.round((a.viewer.scene.environmentRotation.y * 180) / Math.PI), light: first ? first.light : a.viewer.getLight(), versions };
+  }
+
+  /** Contenu d'un lien (JSON) ; refuse un contenu trop gros pour le serveur. */
+  shareJson(opts) {
+    const json = JSON.stringify(sharePayload(opts));
+    if (json.length > SHARE_MAX) throw Object.assign(new Error('contenu du lien trop gros'), { code: 'share/too-big' });
+    return json;
+  }
+
+  /** Versions choisies à partir de leurs identifiants (variantes enregistrées ou configuration affichée). */
+  selectVersions(ids) { return selectVersions(this.app, ids); }
+
+  /** Carrousel des versions (lien client). */
+  mountVersions(versions) { versionBar(this, versions); }
+
   /** Lien court (#s=<12 caractères>) : la configuration est déposée sur le serveur. Repli : lien long si le dépôt échoue. */
-  async shortShareUrl(client, remote) {
-    const a = this.app, base = location.origin + location.pathname;
-    const opts = { client, remote, modelId: a.modelId, assign: a.assign, hidden: [...a.hidden], env: a.viewer.envId, envRot: Math.round((a.viewer.scene.environmentRotation.y * 180) / Math.PI), light: a.viewer.getLight() };
+  async shortShareUrl(client, remote, versions = []) {
+    const base = location.origin + location.pathname, opts = this.shareOpts(client, remote, versions);
     try {
-      const json = JSON.stringify(sharePayload(opts)), id = await shareId(json);
+      const json = this.shareJson(opts), id = await shareId(json);
       await (await this.svc.cloud()).shares.put(id, json);
       return `${base}#s=${id}`;
-    } catch (e) { console.warn('Lien court impossible, lien long utilisé', e); return buildShareUrl(base, opts); }
+    } catch (e) {
+      const long = buildShareUrl(base, opts);
+      if (versions.length > 1 && long.length > 2000) throw e; // inutilisable en message ou en QR code
+      console.warn('Lien court impossible, lien long utilisé', e); return long;
+    }
   }
 
   /** Actions secondaires, rangées dans un menu pour garder la barre d'actions propre. */
@@ -956,13 +980,30 @@ export class UI {
       : `${field('client', t('clientLink'))}\n      <img class="qr" alt="QR" width="180" height="180">`;
     const d = this.html(`
       <p class="muted tiny">${t('clientNote')}</p>
+      ${noClient ? '' : versionPicker(this.app)}
       ${clientBlock}
       ${field('jeweler', t('jewelerLink'))}
       <p class="muted tiny">${hostFailed ? t('shareNoHost') : remote ? t('shareHosted') : t('shareNote')}</p>
       <div class="row"><button class="btn" data-s="project">${t('exportProject')}</button></div>`);
+    const chosen = () => selectVersions(this.app, pickedIds(d));
+    const failed = (ex) => { console.warn(ex); this.toast(t(ex.code === 'share/too-big' ? 'versionsTooBig' : 'errorGeneric'), 5000); };
+    let seq = 0;
+    d.addEventListener('change', async (e) => {
+      if (!e.target.matches('[data-version]')) return;
+      if (tracked) { $('[data-r=linkform]', d).hidden = false; $('[data-r=linkmade]', d).hidden = true; urls.client = null; return; } // la sélection a changé : nouveau lien à créer
+      const n = ++seq, input = $('[data-r=shareurl-client]', d), img = $('img.qr', d);
+      urls.client = ''; input.value = ''; img.removeAttribute('src');
+      try {
+        const url = await this.shortShareUrl(true, remote, chosen());
+        if (n !== seq) return; // une sélection plus récente est en cours
+        urls.client = input.value = url;
+        qrDataUrl(url).then((q) => { if (n === seq) img.src = q; }).catch(() => {});
+      } catch (ex) { if (n === seq) failed(ex); }
+    });
     d.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-s]'); if (!b) return;
       const s = b.dataset.s, url = urls[b.dataset.k];
+      if ((s === 'copy' || s === 'native') && !url) return;
       if (s === 'copy') { try { await navigator.clipboard.writeText(url); this.toast(t('linkCopied')); } catch { $(`[data-r=shareurl-${b.dataset.k}]`, d).select(); } }
       if (s === 'native') { try { await navigator.share({ url, title: t('app') }); } catch { /* annulé */ } }
       if (s === 'project') this.exportProject();
@@ -970,11 +1011,12 @@ export class UI {
       if (s === 'mklink') {
         b.disabled = true;
         try {
-          const made = await this.createTrackedLink($('[data-r=linklabel]', d).value, remote);
+          const made = await this.createTrackedLink($('[data-r=linklabel]', d).value, remote, chosen());
           urls.client = made.url;
           $('[data-r=linkform]', d).hidden = true; $('[data-r=linkmade]', d).hidden = false; $('[data-r=shareurl-client]', d).value = made.url;
           qrDataUrl(made.url).then((q) => { $('img.qr', d).src = q; }).catch(() => {});
-        } catch (ex) { console.warn(ex); this.toast(t('errorGeneric')); b.disabled = false; }
+          b.disabled = false;
+        } catch (ex) { failed(ex); b.disabled = false; }
       }
     });
     this.openDialog(t('share'), d);
@@ -982,17 +1024,16 @@ export class UI {
   }
 
   /** Configuration d'un lien client (JSON), modèle hébergé si besoin : sert à créer un lien suivi et à le mettre à jour. */
-  async clientPayloadJson(remote) {
-    const a = this.app;
+  async clientPayloadJson(remote, versions = []) {
     if (remote === undefined) remote = await this.hostModel().catch(() => null);
-    return JSON.stringify(sharePayload({ client: true, remote, modelId: a.modelId, assign: a.assign, hidden: [...a.hidden], env: a.viewer.envId, envRot: Math.round((a.viewer.scene.environmentRotation.y * 180) / Math.PI), light: a.viewer.getLight() }));
+    return this.shareJson(this.shareOpts(true, remote, versions));
   }
   /** Crée un lien client suivi : nom donné par le joaillier, vignette 3/4, configuration actuelle. */
-  async createTrackedLink(label, remote) {
+  async createTrackedLink(label, remote, versions = []) {
     const a = this.app, c = await this.svc.cloud();
     let thumb = null;
     try { await withoutHighlight(a, async () => { thumb = await thumbnail(await a.viewer.capture({ scale: 2, background: BG[this.bg], view: [0.62, 0.45, 0.64] })); }); } catch { /* vignette facultative */ }
-    return c.links.create({ json: await this.clientPayloadJson(remote), label, modelName: (a.model.meta.fileName || '').replace(/\.[^.]+$/, ''), modelId: a.modelId, thumb });
+    return c.links.create({ json: await this.clientPayloadJson(remote, versions), label, modelName: (a.model.meta.fileName || '').replace(/\.[^.]+$/, ''), modelId: a.modelId, thumb, versions: versions.map((v) => ({ id: v.id, name: v.name })) });
   }
   /** Backoffice « Liens clients » (suivi des consultations). */
   openLinks() { return this.openBackoffice('links'); }

@@ -70,9 +70,30 @@ export function decodeShare(str) {
 }
 
 /** Contenu d'un partage (ce qu'encode le lien). */
-export function sharePayload({ modelId, assign, env, envRot, hidden, light = null, client = false, remote = null }) {
-  const lt = light && (light.n !== 1 || light.x !== 1) ? [light.n, light.x] : null; // éclairage ambiant : seulement s'il a été modifié
-  return { v: 1, model: modelId, a: packAssign(assign), e: env, r: envRot, h: hidden, ...(lt ? { i: lt } : {}), ...(client ? { k: 1 } : {}), ...(remote ? { u: remote } : {}) };
+export function sharePayload({ modelId, assign, env, envRot, hidden, light = null, client = false, remote = null, versions = null }) {
+  const lt = packLight(light); // éclairage ambiant : seulement s'il a été modifié
+  // plusieurs versions (carrousel client) : la base (a, h, i) reste la première, lisible telle quelle par l'ancien code
+  const vs = versions && versions.length > 1 ? versions.slice(0, MAX_VERSIONS).map((v) => { const l = packLight(v.light); return { n: String(v.name).slice(0, 40), a: packAssign(v.assign), h: v.hidden || [], ...(l ? { i: l } : {}) }; }) : null;
+  return { v: 1, model: modelId, a: packAssign(assign), e: env, r: envRot, h: hidden, ...(lt ? { i: lt } : {}), ...(client ? { k: 1 } : {}), ...(remote ? { u: remote } : {}), ...(vs ? { vs } : {}) };
+}
+const packLight = (l) => (l && (l.n !== 1 || l.x !== 1) ? [l.n, l.x] : null);
+const unpackLight = (i) => (Array.isArray(i) ? sanitizeLight({ n: i[0], x: i[1] }) : null);
+
+/** Nombre maximal de versions dans un lien client, et taille maximale du contenu (les règles Firestore refusent à 16 000 caractères). */
+export const MAX_VERSIONS = 8;
+export const SHARE_MAX = 15000;
+
+/** Versions d'un lien (donnée non fiable) : au moins 2 valides, sinon null. */
+function unpackVersions(vs) {
+  if (!Array.isArray(vs)) return null;
+  const out = [];
+  for (const v of vs.slice(0, MAX_VERSIONS)) {
+    try {
+      if (!v || !Array.isArray(v.a)) continue;
+      out.push({ name: String(v.n ?? '').slice(0, 40), assign: unpackAssign(v.a), hidden: Array.isArray(v.h) ? v.h.filter((x) => typeof x === 'string') : [], light: unpackLight(v.i) });
+    } catch { /* version illisible : ignorée */ }
+  }
+  return out.length > 1 ? out : null;
 }
 
 /** Lien long : toute la configuration est dans l'adresse (#c=). Sert de repli quand le lien court est impossible. */
@@ -88,7 +109,7 @@ export async function shareId(json) {
 
 function fromPayload(p) {
   if (!p || p.v !== 1) return null;
-  return { modelId: p.model, assign: unpackAssign(p.a || []), env: p.e, envRot: p.r, hidden: p.h || [], light: Array.isArray(p.i) ? sanitizeLight({ n: p.i[0], x: p.i[1] }) : null, client: !!p.k, remote: typeof p.u === 'string' && /^[a-f0-9]{32}$/.test(p.u) ? p.u : null };
+  return { modelId: p.model, assign: unpackAssign(p.a || []), env: p.e, envRot: p.r, hidden: p.h || [], light: unpackLight(p.i), versions: unpackVersions(p.vs), client: !!p.k, remote: typeof p.u === 'string' && /^[a-f0-9]{32}$/.test(p.u) ? p.u : null };
 }
 
 /** Lien long (#c=) : lecture immédiate. */
