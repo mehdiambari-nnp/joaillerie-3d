@@ -234,6 +234,27 @@ step('Lien client à plusieurs versions');
   await browser.close();
 }
 
+// ---------- Backoffice : un clic dans une page qui se redessine n'ouvre pas le sélecteur de fichiers ----------
+step('Backoffice : clics isolés de l’éditeur');
+{
+  browser = await launch();
+  ctx = await browser.newContext({ locale: 'fr-FR' });
+  await ctx.addInitScript(init);
+  page = await ctx.newPage(); logs = collect(page);
+  await page.goto(url + q);
+  await waitModel(page);
+  ok(await page.evaluate(async () => {
+    await __rc.ui.openBackoffice('projects');
+    let opened = 0; document.querySelector('#file').click = () => { opened++; };
+    const holder = document.querySelector('.bo-page');
+    holder.insertAdjacentHTML('beforeend', '<button type="button" data-a="open" id="x">lien</button>');
+    holder.addEventListener('click', (e) => { if (e.target.id === 'x') e.target.remove(); }); // comme la page des liens
+    document.querySelector('#x').click();
+    return opened === 0;
+  }), 'ouvrir un élément d’une page redessinée n’ouvre pas le sélecteur de fichiers');
+  await browser.close();
+}
+
 // ---------- 4. iPhone (viewport + tactile) ----------
 step('iPhone 17 Pro Max (émulation)');
 browser = await launch();

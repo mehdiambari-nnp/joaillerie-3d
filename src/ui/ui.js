@@ -534,7 +534,9 @@ export class UI {
   onClick(e) {
     const app = this.app;
     const tgt = e.target;
-    if (tgt.closest('.bo')) return; // le backoffice gère ses propres clics (ses data-a="open"/"share"… ne sont pas ceux de l'éditeur)
+    // le backoffice gère ses propres clics (ses data-a="open"/"share"… ne sont pas ceux de l'éditeur). Chemin figé au moment du clic :
+    // une page qui se redessine aussitôt (ouverture d'un lien) retire le bouton du document avant que l'événement n'arrive ici.
+    if (e.composedPath().some((n) => n.classList?.contains('bo'))) return;
     if (tgt.closest('[data-lab-open]')) { this.lab.open(); return; }
     const lp = tgt.closest('[data-labpick]');
     if (lp) {
