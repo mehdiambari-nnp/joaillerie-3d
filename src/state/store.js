@@ -70,9 +70,45 @@ export function decodeShare(str) {
 }
 
 /** Contenu d'un partage (ce qu'encode le lien). */
-export function sharePayload({ modelId, assign, env, envRot, hidden, light = null, client = false, remote = null }) {
-  const lt = light && (light.n !== 1 || light.x !== 1) ? [light.n, light.x] : null; // éclairage ambiant : seulement s'il a été modifié
-  return { v: 1, model: modelId, a: packAssign(assign), e: env, r: envRot, h: hidden, ...(lt ? { i: lt } : {}), ...(client ? { k: 1 } : {}), ...(remote ? { u: remote } : {}) };
+export function sharePayload({ modelId, assign, env, envRot, hidden, light = null, client = false, remote = null, versions = null }) {
+  const lt = packLight(light); // éclairage ambiant : seulement s'il a été modifié
+  // plusieurs versions (carrousel client) : la base (a, h, i) reste la première, lisible telle quelle par l'ancien code
+  const vs = versions && versions.length > 1 ? versions.slice(0, MAX_VERSIONS).map((v) => { const l = packLight(v.light); return { n: String(v.name).slice(0, 40), a: packAssign(v.assign), h: v.hidden || [], ...(l ? { i: l } : {}), ...(v.off ? { off: 1 } : {}) }; }) : null;
+  return { v: 1, model: modelId, a: packAssign(assign), e: env, r: envRot, h: hidden, ...(lt ? { i: lt } : {}), ...(client ? { k: 1 } : {}), ...(remote ? { u: remote } : {}), ...(vs ? { vs } : {}) };
+}
+const packLight = (l) => (l && (l.n !== 1 || l.x !== 1) ? [l.n, l.x] : null);
+const unpackLight = (i) => (Array.isArray(i) ? sanitizeLight({ n: i[0], x: i[1] }) : null);
+
+/** Nombre maximal de versions dans un lien client, et taille maximale du contenu (les règles Firestore refusent à 16 000 caractères). */
+export const MAX_VERSIONS = 8;
+export const SHARE_MAX = 15000;
+
+/** Versions d'un lien (donnée non fiable) : au moins 2 valides, sinon null. */
+function unpackVersions(vs) {
+  if (!Array.isArray(vs)) return null;
+  const out = [];
+  for (const v of vs.slice(0, MAX_VERSIONS)) {
+    try {
+      if (!v || !Array.isArray(v.a) || v.off) continue; // « off » : désactivée par le joaillier
+      out.push({ name: String(v.n ?? '').slice(0, 40), assign: unpackAssign(v.a), hidden: Array.isArray(v.h) ? v.h.filter((x) => typeof x === 'string') : [], light: unpackLight(v.i) });
+    } catch { /* version illisible : ignorée */ }
+  }
+  return out.length > 1 ? out : null;
+}
+
+/**
+ * Active ou désactive une version d'un lien déjà créé (contenu JSON), sans avoir la bague ouverte. La configuration de base devient
+ * celle de la première version active ; au moins une version doit le rester.
+ */
+export function setVersionOff(json, index, off) {
+  const p = JSON.parse(json), v = p.vs?.[index];
+  if (!v) throw Object.assign(new Error('version introuvable'), { code: 'version/missing' });
+  if (off) v.off = 1; else delete v.off;
+  const first = p.vs.find((x) => !x.off);
+  if (!first) throw Object.assign(new Error('au moins une version doit rester visible'), { code: 'version/last' });
+  p.a = first.a; p.h = first.h || [];
+  if (first.i) p.i = first.i; else delete p.i;
+  return JSON.stringify(p);
 }
 
 /** Lien long : toute la configuration est dans l'adresse (#c=). Sert de repli quand le lien court est impossible. */
@@ -88,7 +124,7 @@ export async function shareId(json) {
 
 function fromPayload(p) {
   if (!p || p.v !== 1) return null;
-  return { modelId: p.model, assign: unpackAssign(p.a || []), env: p.e, envRot: p.r, hidden: p.h || [], light: Array.isArray(p.i) ? sanitizeLight({ n: p.i[0], x: p.i[1] }) : null, client: !!p.k, remote: typeof p.u === 'string' && /^[a-f0-9]{32}$/.test(p.u) ? p.u : null };
+  return { modelId: p.model, assign: unpackAssign(p.a || []), env: p.e, envRot: p.r, hidden: p.h || [], light: unpackLight(p.i), versions: unpackVersions(p.vs), client: !!p.k, remote: typeof p.u === 'string' && /^[a-f0-9]{32}$/.test(p.u) ? p.u : null };
 }
 
 /** Lien long (#c=) : lecture immédiate. */
@@ -116,7 +152,7 @@ export const trackedLinkRef = (hash) => /[#&]l=([a-f0-9]{20})(?:&|$)/.exec(hash 
 export function cleanVariants(v) {
   if (!Array.isArray(v)) return [];
   return v.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string' && x.snap && typeof x.snap === 'object')
-    .map((x) => ({ id: x.id.replace(/[^\w-]/g, '').slice(0, 40), name: x.name.slice(0, 40), snap: x.snap }))
+    .map((x) => ({ id: x.id.replace(/[^\w-]/g, '').slice(0, 40), name: x.name.slice(0, 40), snap: x.snap, ...(x.shown === true ? { shown: true } : {}) }))
     .filter((x) => x.id);
 }
 

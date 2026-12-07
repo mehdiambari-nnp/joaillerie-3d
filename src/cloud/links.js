@@ -21,11 +21,11 @@ export function createLinks(db, auth, me, workspaces) {
 
   const api = {
     /** Crée un lien client suivi : partie publique + fiche privée, en une écriture groupée. */
-    async create({ json, label = '', note = '', expires = null, modelName = '', modelId = '', thumb = null }) {
+    async create({ json, label = '', note = '', expires = null, modelName = '', modelId = '', thumb = null, versions = [] }) {
       const id = hex(10), now = Date.now(), b = writeBatch(db);
       const u = me();
       b.set(pub(id), { p: json, owner: ws(), enabled: true, expires, created: now, by: u.uid });
-      b.set(priv(id), { by: u.uid, byName: u.name || '', label: String(label).trim().slice(0, 120), note: String(note).slice(0, 1000), modelName: String(modelName).slice(0, 200), modelId: String(modelId).slice(0, 200), thumb, enabled: true, expires, created: now });
+      b.set(priv(id), { by: u.uid, byName: u.name || '', label: String(label).trim().slice(0, 120), note: String(note).slice(0, 1000), modelName: String(modelName).slice(0, 200), modelId: String(modelId).slice(0, 200), thumb, versions, enabled: true, expires, created: now });
       await b.commit();
       return { id, url: linkUrl(id) };
     },
@@ -49,7 +49,7 @@ export function createLinks(db, auth, me, workspaces) {
     },
 
     /** Modifie un lien : nom, note, expiration, actif / désactivé, configuration. Public et privé restent cohérents. */
-    async update(id, { label, note, expires, enabled, json }) {
+    async update(id, { label, note, expires, enabled, json, versions }) {
       const b = writeBatch(db), cur = await getDoc(pub(id));
       if (!cur.exists()) throw Object.assign(new Error('lien introuvable'), { code: 'link/missing' });
       const p = cur.data(), next = { ...p };
@@ -60,6 +60,7 @@ export function createLinks(db, auth, me, workspaces) {
       const f = {};
       if (label !== undefined) f.label = String(label).trim().slice(0, 120);
       if (note !== undefined) f.note = String(note).slice(0, 1000);
+      if (versions !== undefined) f.versions = versions;
       if (enabled !== undefined) f.enabled = !!enabled;
       if (expires !== undefined) f.expires = expires;
       if (Object.keys(f).length) b.update(priv(id), f);
