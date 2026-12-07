@@ -900,7 +900,7 @@ export class UI {
 
   /** Options d'un lien : la configuration affichée, ou les versions choisies (la première sert de base). */
   shareOpts(client, remote, versions = []) {
-    const a = this.app, first = versions[0];
+    const a = this.app, first = versions.find((v) => !v.off) ?? versions[0];
     return { client, remote, modelId: a.modelId, assign: first?.assign ?? a.assign, hidden: first?.hidden ?? [...a.hidden], env: a.viewer.envId, envRot: Math.round((a.viewer.scene.environmentRotation.y * 180) / Math.PI), light: first ? first.light : a.viewer.getLight(), versions };
   }
 
@@ -1031,12 +1031,23 @@ export class UI {
     if (remote === undefined) remote = await this.hostModel().catch(() => null);
     return this.shareJson(this.shareOpts(true, remote, versions));
   }
+  /** Fiche privée des versions d'un lien : identifiant, nom, photo (pour les voir sans rouvrir la bague) et état. */
+  async versionRecords(versions) {
+    const out = [];
+    for (const v of versions) {
+      let thumb = null;
+      try { thumb = await thumbnail(await this.app.captureVersion(v), 160); } catch (e) { console.warn('Photo de version impossible', e); }
+      out.push({ id: v.id, name: v.name, thumb, ...(v.off ? { off: true } : {}) });
+    }
+    return out;
+  }
+
   /** Crée un lien client suivi : nom donné par le joaillier, vignette 3/4, configuration actuelle. */
   async createTrackedLink(label, remote, versions = []) {
     const a = this.app, c = await this.svc.cloud();
     let thumb = null;
     try { await withoutHighlight(a, async () => { thumb = await thumbnail(await a.viewer.capture({ scale: 2, background: BG[this.bg], view: [0.62, 0.45, 0.64] })); }); } catch { /* vignette facultative */ }
-    return c.links.create({ json: await this.clientPayloadJson(remote, versions), label, modelName: (a.model.meta.fileName || '').replace(/\.[^.]+$/, ''), modelId: a.modelId, thumb, versions: versions.map((v) => ({ id: v.id, name: v.name })) });
+    return c.links.create({ json: await this.clientPayloadJson(remote, versions), label, modelName: (a.model.meta.fileName || '').replace(/\.[^.]+$/, ''), modelId: a.modelId, thumb, versions: await this.versionRecords(versions) });
   }
   /** Backoffice « Liens clients » (suivi des consultations). */
   openLinks() { return this.openBackoffice('links'); }
@@ -1134,7 +1145,18 @@ export class UI {
   }
 
   // ---------- Progression / erreurs ----------
+  /** Voile d'attente au-dessus de tout (backoffice compris) : la barre de la vue 3D est cachée derrière lui. */
+  busyStart(label) {
+    this.busyEnd();
+    const el = this.busy = document.createElement('div');
+    el.className = 'busy'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+    el.innerHTML = `<i class="busy-spin" aria-hidden="true"></i><p>${esc(label)}</p>`;
+    this.root.append(el);
+  }
+  busyEnd() { this.busy?.remove(); this.busy = null; }
+
   progress(pct, label) {
+    if (this.busy && label && pct < 100) this.busy.querySelector('p').textContent = `${label} ${Math.round(pct)} %`;
     const p = $('.progress', this.root);
     p.hidden = pct >= 100;
     $('.bar i', p).style.transform = `scaleX(${Math.max(0, Math.min(100, pct)) / 100})`;

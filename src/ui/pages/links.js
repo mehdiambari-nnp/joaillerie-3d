@@ -4,6 +4,7 @@
 import { t } from '../i18n.js';
 import { summarize, perDay, linkStatus, fmtDuration } from '../../cloud/linkStats.js';
 import { linkUrl } from '../../cloud/links.js';
+import { setVersionOff } from '../../state/store.js';
 import { qrDataUrl } from '../../ar/ar.js';
 import { esc, fill, fmtDate, fmtDateTime, ago, DEVICE as DEVICE_FN } from './util.js';
 
@@ -27,6 +28,10 @@ export async function mount(ctx) {
     S.loading = false; render();
   }
 
+  // photos des versions d'un lien (fiche privée) ; seules des images intégrées sont affichées
+  const shot = (v, cls) => (/^data:image\//.test(v.thumb || '') ? `<img class="${cls}" src="${esc(v.thumb)}" alt="">` : `<span class="${cls} ph"></span>`);
+  const multi = (l) => (Array.isArray(l.versions) && l.versions.length > 1 ? l.versions : null);
+
   // ---------------- liste ----------------
   function renderList() {
     const all = S.links, now = Date.now(), d30 = now - 30 * 86400000;
@@ -41,6 +46,7 @@ export async function mount(ctx) {
         ${l.thumb ? `<img src="${l.thumb}" alt="" width="64" height="64">` : '<span class="ph"></span>'}
         <span class="txt"><b>${esc(name(l))}</b>
           <small>${esc(fill(t('createdOn'), { date: fmtDate(l.created) }))}</small>
+          ${multi(l) ? `<span class="vstrip">${multi(l).map((v) => shot(v, v.off ? 'vmini off' : 'vmini')).join('')}</span>` : ''}
           <small class="line">${sm.views ? `${esc(fill(t('nViews'), { n: sm.views }))} · ${esc(fmtDuration(sm.seconds))} · ${esc(fill(t('lastSeen'), { when: ago(sm.last) }))}` : esc(t('neverOpened'))}</small></span>
         <span class="chips">${statusChip(l)}${interestChip(sm)}</span></button></li>`;
     };
@@ -71,6 +77,10 @@ export async function mount(ctx) {
             ${interestChip(sm) ? `<p>${interestChip(sm)}</p>` : ''}
             ${l.note ? `<p class="bo-notetxt">${esc(l.note)}</p>` : ''}</div>
         </section>
+        ${multi(l) ? `<section class="bo-sec"><h3 class="dr-t">${esc(t('linkVersions'))}<span class="dr-n">${multi(l).filter((v) => !v.off).length}/${multi(l).length}</span></h3>
+          <p class="muted tiny">${esc(t('linkVersionsHint'))}</p>
+          <ul class="vlist">${multi(l).map((v, i) => `<li>${shot(v, 'vimg')}<div class="vmain"><strong>${esc(v.name)}</strong>
+            <label><input type="checkbox" data-vi="${i}"${v.off ? '' : ' checked'}><span>${esc(t('linkVersionVisible'))}</span></label></div></li>`).join('')}</ul></section>` : ''}
         <section class="bo-sec"><h3 class="dr-t">${t('linkUrl')}</h3>
           <input type="url" readonly value="${esc(url)}" data-r="url" aria-label="${esc(t('linkUrl'))}">
           <div class="row"><button class="btn primary" data-a="copy">${t('copyLink')}</button><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${t('openLink')}</a><button class="btn" data-a="qr">QR</button></div>
@@ -120,19 +130,37 @@ export async function mount(ctx) {
     else if (a === 'delete' && l) { S.open = null; S.links = S.links.filter((x) => x.id !== id); render(); ui.undoToast(t('linkDeletedOk'), async () => { try { await cloud.links.remove(id); } catch (err) { console.warn(err); ui.toast(t('errorGeneric')); } load(); }, load); }
     else if (a === 'refresh' && l) {
       // lien à versions : on reprend les MÊMES variantes ; si l'une manque (autre bague ouverte), on ne touche à rien
-      const ids = (l.versions || []).map((v) => v.id), versions = ui.selectVersions(ids);
-      if (versions.length !== ids.length) ui.toast(t('versionsMissing'), 6000);
-      else if (confirm(t('linkRefreshAsk'))) act(async () => { await cloud.links.update(id, { json: await ui.clientPayloadJson(undefined, versions) }); }, t('linkRefreshedOk'));
+      const ids = (l.versions || []).map((v) => v.id), found = ui.selectVersions(ids);
+      if (found.length !== ids.length) ui.toast(t('versionsMissing'), 6000);
+      else if (confirm(t('linkRefreshAsk'))) act(async () => {
+        const versions = found.map((v, i) => ({ ...v, off: !!l.versions[i].off })); // les versions désactivées le restent
+        const json = await ui.clientPayloadJson(undefined, versions);
+        await cloud.links.update(id, { json, ...(versions.length ? { versions: await ui.versionRecords(versions) } : {}) });
+      }, t('linkRefreshedOk'));
     }
+  };
+  const onChange = async (e) => {
+    const box = e.target.closest('[data-vi]'); if (!box) return;
+    const id = S.open, l = S.links.find((x) => x.id === id), i = Number(box.dataset.vi);
+    if (!l) return;
+    const versions = l.versions.map((v, k) => { const { off, ...rest } = v; return (k === i ? !box.checked : off) ? { ...rest, off: true } : rest; });
+    if (versions.every((v) => v.off)) { box.checked = true; ui.toast(t('linkVersionLast'), 5000); return; }
+    box.disabled = true;
+    try {
+      const cur = await cloud.links.open(id);
+      await cloud.links.update(id, { json: setVersionOff(cur.p, i, !box.checked), versions });
+      l.versions = versions; ui.toast(t('linkRefreshedOk'));
+    } catch (err) { console.warn(err); ui.toast(t('errorGeneric')); }
+    const y = el.scrollTop; render(); el.scrollTop = y;
   };
   const onSubmit = (e) => {
     e.preventDefault();
     const f = e.target, id = S.open, d = f.expires.value ? new Date(f.expires.value + 'T23:59:59').getTime() : null;
     act(() => cloud.links.update(id, { label: f.label.value, note: f.note.value, expires: d }), t('boSaved'));
   };
-  el.addEventListener('click', onClick); el.addEventListener('submit', onSubmit);
+  el.addEventListener('change', onChange); el.addEventListener('click', onClick); el.addEventListener('submit', onSubmit);
 
   render();
   await load();
-  return { destroy() { el.removeEventListener('click', onClick); el.removeEventListener('submit', onSubmit); } };
+  return { destroy() { el.removeEventListener('change', onChange); el.removeEventListener('click', onClick); el.removeEventListener('submit', onSubmit); } };
 }

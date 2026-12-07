@@ -38,6 +38,12 @@ async function playIntroInner(app, ui, theme) {
   const ratio = logoKey === 'lockup' ? 3.1 : 911 / 216;
   const box = await buildBox(S, { logoSvg: theme.logoSvg?.[logoKey], logoRatio: ratio, env: viewer.scene.environment });
 
+  // Fluidité : la scène telle qu'elle sera APRÈS l'écrin est dessinée une fois avant (bague seule, sans la lumière de l'écrin),
+  // sinon ses shaders ne sont compilés qu'au retrait de l'écrin, ce qui fige l'image à la fin de l'animation.
+  const wasVisible = root.visible; root.visible = true;
+  try { viewer.contact?.bake(); viewer.warmUp(); } catch (e) { console.warn('Préparation de l’écrin', e); }
+  root.visible = wasVisible;
+
   // La bague est posée au fond de l'écrin : on la descend de L ; l'écrin est placé autour d'elle.
   const startY = root.position.y;
   root.position.y = startY - L;
@@ -69,6 +75,10 @@ async function playIntroInner(app, ui, theme) {
   viewer.controls.target.copy(c);
   viewer.camera.position.copy(c).add(new THREE.Vector3(0, 0.3, 1).normalize().multiplyScalar(S * 4));
   frame(bounds(false), true);
+
+  // écrin présent puis en train de s'effacer (matériaux transparents) : compilés eux aussi avant le premier mouvement
+  try { viewer.warmUp(); box.setOpacity(0.99); viewer.warmUp(); } catch (e) { console.warn('Préparation de l’écrin', e); }
+  box.setOpacity(1);
 
   // ----- Interface : masquée, indice + « Passer » -----
   ui.el.dataset.intro = '1';

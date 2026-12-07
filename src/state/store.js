@@ -73,7 +73,7 @@ export function decodeShare(str) {
 export function sharePayload({ modelId, assign, env, envRot, hidden, light = null, client = false, remote = null, versions = null }) {
   const lt = packLight(light); // éclairage ambiant : seulement s'il a été modifié
   // plusieurs versions (carrousel client) : la base (a, h, i) reste la première, lisible telle quelle par l'ancien code
-  const vs = versions && versions.length > 1 ? versions.slice(0, MAX_VERSIONS).map((v) => { const l = packLight(v.light); return { n: String(v.name).slice(0, 40), a: packAssign(v.assign), h: v.hidden || [], ...(l ? { i: l } : {}) }; }) : null;
+  const vs = versions && versions.length > 1 ? versions.slice(0, MAX_VERSIONS).map((v) => { const l = packLight(v.light); return { n: String(v.name).slice(0, 40), a: packAssign(v.assign), h: v.hidden || [], ...(l ? { i: l } : {}), ...(v.off ? { off: 1 } : {}) }; }) : null;
   return { v: 1, model: modelId, a: packAssign(assign), e: env, r: envRot, h: hidden, ...(lt ? { i: lt } : {}), ...(client ? { k: 1 } : {}), ...(remote ? { u: remote } : {}), ...(vs ? { vs } : {}) };
 }
 const packLight = (l) => (l && (l.n !== 1 || l.x !== 1) ? [l.n, l.x] : null);
@@ -89,11 +89,26 @@ function unpackVersions(vs) {
   const out = [];
   for (const v of vs.slice(0, MAX_VERSIONS)) {
     try {
-      if (!v || !Array.isArray(v.a)) continue;
+      if (!v || !Array.isArray(v.a) || v.off) continue; // « off » : désactivée par le joaillier
       out.push({ name: String(v.n ?? '').slice(0, 40), assign: unpackAssign(v.a), hidden: Array.isArray(v.h) ? v.h.filter((x) => typeof x === 'string') : [], light: unpackLight(v.i) });
     } catch { /* version illisible : ignorée */ }
   }
   return out.length > 1 ? out : null;
+}
+
+/**
+ * Active ou désactive une version d'un lien déjà créé (contenu JSON), sans avoir la bague ouverte. La configuration de base devient
+ * celle de la première version active ; au moins une version doit le rester.
+ */
+export function setVersionOff(json, index, off) {
+  const p = JSON.parse(json), v = p.vs?.[index];
+  if (!v) throw Object.assign(new Error('version introuvable'), { code: 'version/missing' });
+  if (off) v.off = 1; else delete v.off;
+  const first = p.vs.find((x) => !x.off);
+  if (!first) throw Object.assign(new Error('au moins une version doit rester visible'), { code: 'version/last' });
+  p.a = first.a; p.h = first.h || [];
+  if (first.i) p.i = first.i; else delete p.i;
+  return JSON.stringify(p);
 }
 
 /** Lien long : toute la configuration est dans l'adresse (#c=). Sert de repli quand le lien court est impossible. */

@@ -18,6 +18,7 @@ export function create(config) {
 
   const exists = async (r) => { try { await getMetadata(r); return true; } catch (e) { if (e.code === 'storage/object-not-found') return false; throw e; } };
 
+  const recent = new Map(); // derniers fichiers lus (adressés par leur empreinte, donc immuables) : réouverture immédiate
   const models = {
     /** Dépose le fichier (gzip) s'il n'existe pas déjà ; l'identifiant est son empreinte. Exige d'être connecté. */
     async upload({ buffer, name, options = {} }, { onProgress = () => {} } = {}) {
@@ -31,15 +32,19 @@ export function create(config) {
       return id;
     },
     async download(id, { onProgress = () => {} } = {}) {
+      const hit = recent.get(id);
+      if (hit) { onProgress(1); return { ...hit, buffer: hit.buffer.slice(0) }; }
       const r = ref(storage, `models/${id}`);
-      const meta = await getMetadata(r);
-      let buffer = await getBytes(r);
+      let [meta, buffer] = await Promise.all([getMetadata(r), getBytes(r)]); // en parallèle : un aller-retour de moins
       onProgress(1);
       const c = meta.customMetadata || {};
       if (c.gz === '1') buffer = await gunzip(buffer);
       if ((await modelId(buffer)) !== id) throw new Error('Modèle altéré : empreinte différente de son identifiant'); // l'identifiant EST l'empreinte du fichier
       let options = {}; try { options = JSON.parse(c.opts || '{}'); } catch { /* options absentes */ }
-      return { buffer, name: c.name || 'modele.glb', options };
+      const out = { buffer, name: c.name || 'modele.glb', options };
+      recent.set(id, { ...out, buffer: buffer.slice(0) });
+      if (recent.size > 3) recent.delete(recent.keys().next().value);
+      return out;
     },
   };
 

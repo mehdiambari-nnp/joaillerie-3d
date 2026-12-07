@@ -5,10 +5,16 @@ export const CHANGELOG = [
     version: '0.11.0', date: '2026-12-07',
     fr: [
       'Lien client à plusieurs versions : cochez les variantes à montrer dans « Partager », votre client passe de l’une à l’autre dans un carrousel en bas de la page',
+      'Liens clients : les versions de chaque lien sont visibles en photo et peuvent être activées ou désactivées sans changer le lien',
+      'Ouverture d’un projet : indicateur de chargement ; réouverture plus rapide',
+      'Écrin : animation d’ouverture sans à-coup à la fin',
       'Le carrousel montre une photo de la bague pour chaque version ; « Montrer au client » dans « Variantes » choisit celles du projet qui y apparaissent',
     ],
     en: [
       'Client link with several versions: tick the variants to show in “Share”, your client switches between them in a carousel at the bottom of the page',
+      'Client links: each link’s versions are shown as pictures and can be switched on or off without changing the link',
+      'Opening a project shows a loading indicator; reopening is faster',
+      'Ring box: the opening animation no longer stutters at the end',
       'The carousel shows a picture of the ring for each version; “Show to the client” in “Variants” picks which of the project’s variants appear',
     ],
   },

@@ -49,7 +49,7 @@ export function createLinks(db, auth, me, workspaces) {
     },
 
     /** Modifie un lien : nom, note, expiration, actif / désactivé, configuration. Public et privé restent cohérents. */
-    async update(id, { label, note, expires, enabled, json }) {
+    async update(id, { label, note, expires, enabled, json, versions }) {
       const b = writeBatch(db), cur = await getDoc(pub(id));
       if (!cur.exists()) throw Object.assign(new Error('lien introuvable'), { code: 'link/missing' });
       const p = cur.data(), next = { ...p };
@@ -60,6 +60,7 @@ export function createLinks(db, auth, me, workspaces) {
       const f = {};
       if (label !== undefined) f.label = String(label).trim().slice(0, 120);
       if (note !== undefined) f.note = String(note).slice(0, 1000);
+      if (versions !== undefined) f.versions = versions;
       if (enabled !== undefined) f.enabled = !!enabled;
       if (expires !== undefined) f.expires = expires;
       if (Object.keys(f).length) b.update(priv(id), f);

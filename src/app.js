@@ -322,13 +322,16 @@ export class Configurator extends Emitter {
       this.assign = a; this.hidden = h;
       for (const p of this.pieces) { p.mesh.visible = !h.has(p.id); if (a[p.id]) this._ensureMaterial(p, false); }
     };
+    const root = this.model?.root, wasVisible = root?.visible;
     try {
+      if (root) root.visible = true; // masquée tant que l'écrin n'est pas prêt
       this.selection = new Set(); this.hover = null; this._refreshHighlight();
       this.viewer.setLight(light ?? { n: 1, x: 1 });
       this.assign = JSON.parse(JSON.stringify(assign)); this._normalizeAll();
       paint(this.assign, new Set(hidden || []));
       return this.viewer.capture({ scale: 2, view: [0.62, 0.45, 0.64], crop: true });
     } finally {
+      if (root) root.visible = wasVisible;
       paint(keep.assign, keep.hidden);
       this.viewer.setLight(keep.light);
       this.selection = keep.selection; this.hover = keep.hover; this._refreshHighlight();

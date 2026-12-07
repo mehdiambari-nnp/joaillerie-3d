@@ -341,6 +341,18 @@ export class Viewer {
 
   setPaused(p) { this.paused = p; if (!p) this.invalidate(); }
 
+  /**
+   * Dessine une image « en mouvement » et une « à l'arrêt » de la scène telle qu'elle est : les shaders nécessaires sont compilés
+   * maintenant, et non au milieu d'une animation (à-coup). À appeler puis enchaîner dans la même tâche (rien n'est affiché).
+   */
+  warmUp() {
+    const fx = this.fx;
+    if (!fx) { this.renderer.render(this.scene, this.camera); return; }
+    fx.updateDof(this.camera, this.controls.target, this.radius, false); fx.render(this.scene, this.camera, { still: false });
+    fx.updateDof(this.camera, this.controls.target, this.radius, true); fx.render(this.scene, this.camera, { still: true });
+    fx.reset(); this.invalidate();
+  }
+
   _loop(now) {
     requestAnimationFrame(this._loop);
     if (this.paused) return;

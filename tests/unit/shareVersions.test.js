@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sharePayload, parseShareJson, parseShareHash, buildShareUrl, cleanVariants, MAX_VERSIONS } from '../../src/state/store.js';
+import { sharePayload, parseShareJson, parseShareHash, buildShareUrl, cleanVariants, setVersionOff, MAX_VERSIONS } from '../../src/state/store.js';
 
 const opts = { modelId: 'm', assign: { p1: { m: 'yellow', f: 'polish' } }, env: 'studio', envRot: 0, hidden: [], client: true };
 const v = (name, m, extra = {}) => ({ name, assign: { p1: { m, f: 'polish' } }, hidden: [], light: null, ...extra });
@@ -55,5 +55,25 @@ describe('liens déjà envoyés', () => {
       expect(Object.values(r.assign).filter((a) => a.m === 'custom' && a.c === '#3355aa')).toHaveLength(1);
       expect(Object.values(r.assign).filter((a) => a.m === 'green-emerald').length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('versions d’un lien activées ou désactivées', () => {
+  const json = JSON.stringify(sharePayload({ ...opts, versions: [v('A', 'yellow'), v('B', 'rose', { light: { n: 1.5, x: 1 } }), v('C', 'platinum')] }));
+  it('désactiver la première : la suivante devient la configuration de base', () => {
+    const r = parseShareJson(setVersionOff(json, 0, true));
+    expect(r.versions.map((x) => x.name)).toEqual(['B', 'C']);
+    expect(r.assign.p1.m).toBe('rose');
+    expect(r.light).toEqual({ n: 1.5, x: 1 });
+  });
+  it('une seule active : pas de carrousel ; on peut tout réactiver', () => {
+    const one = setVersionOff(setVersionOff(json, 0, true), 1, true);
+    expect(parseShareJson(one).versions).toBeNull();
+    expect(parseShareJson(one).assign.p1.m).toBe('platinum');
+    expect(parseShareJson(setVersionOff(setVersionOff(one, 0, false), 1, false)).versions).toHaveLength(3);
+  });
+  it('impossible de tout désactiver', () => {
+    const one = setVersionOff(setVersionOff(json, 0, true), 1, true);
+    expect(() => setVersionOff(one, 2, true)).toThrow();
   });
 });

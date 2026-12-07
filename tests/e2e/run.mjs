@@ -255,6 +255,49 @@ step('Backoffice : clics isolés de l’éditeur');
   await browser.close();
 }
 
+// ---------- Page des liens : versions visibles et activables (service cloud simulé) ; indicateur d'ouverture ----------
+step('Liens clients : versions d’un lien ; ouverture d’un projet');
+{
+  browser = await launch();
+  ctx = await browser.newContext({ viewport: { width: 440, height: 900 }, locale: 'fr-FR' });
+  await ctx.addInitScript(init);
+  page = await ctx.newPage(); logs = collect(page);
+  await page.goto(url + q);
+  await waitModel(page);
+  const made = await page.evaluate(async () => {
+    const a = __rc.app, ids = a.pieces.filter((p) => p.kind === 'metal').map((p) => p.id);
+    for (const [name, m] of [['Or jaune', 'yellow'], ['Or rose', 'rose'], ['Platine', 'platinum']]) { a.applyMaterial(ids, { m }); a.saveVariant(name); }
+    const picked = __rc.ui.selectVersions(a.variants.map((v) => v.id));
+    const store = { p: await __rc.ui.clientPayloadJson(null, picked), versions: await __rc.ui.versionRecords(picked) };
+    window.__link = store;
+    const { mount } = await import('/src/ui/pages/links.js');
+    const el = document.createElement('div'); el.className = 'bo'; el.id = 'fake'; document.querySelector('.app').parentElement.append(el);
+    const cloud = { links: {
+      list: async () => [{ id: 'a'.repeat(20), label: 'Mme Test', created: Date.now(), enabled: true, versions: store.versions }],
+      views: async () => ({}), open: async () => ({ p: store.p }),
+      update: async (id, patch) => { if (patch.json) store.p = patch.json; if (patch.versions) store.versions = patch.versions; },
+    } };
+    await mount({ ui: __rc.ui, cloud, el, rights: { viewLinks: true }, params: {}, setBack() {}, go() {}, close() {} });
+    return store.versions.filter((v) => v.thumb).length;
+  });
+  ok(made === 3, 'chaque version du lien a sa photo');
+  ok(await page.evaluate(() => document.querySelectorAll('#fake .vstrip img').length === 3), 'liste des liens : les 3 versions visibles');
+  await page.evaluate(() => document.querySelector('#fake [data-a=open]').click());
+  await page.waitForSelector('#fake [data-vi]');
+  await page.screenshot({ path: OUT + 'e2e-link-versions.png' });
+  await page.evaluate(() => document.querySelector('#fake [data-vi="0"]').click());
+  await page.waitForTimeout(500);
+  ok(await page.evaluate(() => { const p = JSON.parse(__link.p); return p.vs[0].off === 1 && !p.vs[1].off && __link.versions[0].off === true && !document.querySelector('#fake [data-vi="0"]').checked; }), 'décocher une version la retire du lien');
+  ok(await page.evaluate(async () => {
+    __rc.ui.busyStart('Téléchargement du projet…');
+    const shown = !!document.querySelector('.busy .busy-spin') && +getComputedStyle(document.querySelector('.busy')).zIndex > 120;
+    __rc.ui.busyEnd();
+    return shown && !document.querySelector('.busy');
+  }), 'indicateur d’ouverture au-dessus du backoffice, retiré ensuite');
+  ok(logs.errors.length === 0, 'aucune erreur console (liens) ' + JSON.stringify(logs.errors));
+  await browser.close();
+}
+
 // ---------- 4. iPhone (viewport + tactile) ----------
 step('iPhone 17 Pro Max (émulation)');
 browser = await launch();
