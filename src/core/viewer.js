@@ -341,6 +341,18 @@ export class Viewer {
 
   setPaused(p) { this.paused = p; if (!p) this.invalidate(); }
 
+  /**
+   * Dessine une image « en mouvement » et une « à l'arrêt » de la scène telle qu'elle est : les shaders nécessaires sont compilés
+   * maintenant, et non au milieu d'une animation (à-coup). À appeler puis enchaîner dans la même tâche (rien n'est affiché).
+   */
+  warmUp() {
+    const fx = this.fx;
+    if (!fx) { this.renderer.render(this.scene, this.camera); return; }
+    fx.updateDof(this.camera, this.controls.target, this.radius, false); fx.render(this.scene, this.camera, { still: false });
+    fx.updateDof(this.camera, this.controls.target, this.radius, true); fx.render(this.scene, this.camera, { still: true });
+    fx.reset(); this.invalidate();
+  }
+
   _loop(now) {
     requestAnimationFrame(this._loop);
     if (this.paused) return;
@@ -380,7 +392,8 @@ export class Viewer {
   }
 
   /** Capture PNG (échelle ×k, fond transparent ou rempli). Avec le pipeline : images cumulées + mise au point, comme à l'arrêt. */
-  async capture({ scale = 2, background = null, view = null } = {}) {
+  async capture({ scale = 2, background = null, view = null, crop = false } = {}) {
+    // `crop` : image carrée cadrée sur la bague (vignettes du carrousel des versions)
     // `view` (direction depuis la cible) : cadrage imposé le temps de la capture (ex. vignette en 3/4), caméra du joaillier restituée ensuite
     const saved = view ? { pos: this.camera.position.clone(), target: this.controls.target.clone(), anim: this.anim } : null;
     if (saved) { this.anim = null; this.controls.target.copy(this.box.getCenter(new THREE.Vector3())); this.setView(view, false); }
@@ -394,16 +407,31 @@ export class Viewer {
       for (let i = 0; i < (QUALITY.mobile ? 6 : 14); i++) this.fx.render(this.scene, this.camera, { still: true });
     } else this.renderer.render(this.scene, this.camera);
     const out = document.createElement('canvas');
-    out.width = this.canvas.width; out.height = this.canvas.height;
+    const area = crop ? this._modelSquare() : { x: 0, y: 0, w: this.canvas.width, h: this.canvas.height };
+    out.width = Math.round(area.w); out.height = Math.round(area.h);
     const ctx = out.getContext('2d');
     if (background) { ctx.fillStyle = background; ctx.fillRect(0, 0, out.width, out.height); }
-    ctx.drawImage(this.canvas, 0, 0);
+    ctx.drawImage(this.canvas, -Math.round(area.x), -Math.round(area.y));
     this.renderer.setPixelRatio(prevPR);
     this.renderer.setSize(w, h, false);
     if (saved) { this.camera.position.copy(saved.pos); this.controls.target.copy(saved.target); this.anim = saved.anim; this.controls.update(); }
     this.fx?.reset();
     this.invalidate();
     return new Promise((res) => out.toBlob(res, 'image/png'));
+  }
+
+  /** Carré (en pixels du canvas) entourant la bague telle que la caméra la voit. */
+  _modelSquare() {
+    const { width: W, height: H } = this.canvas, b = this.box, v = new THREE.Vector3();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    this.camera.updateMatrixWorld();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(this.camera);
+      const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const side = Math.min(Math.max(x1 - x0, y1 - y0) * 0.92, W, H); // la boîte englobante déborde un peu de la bague
+    return { x: Math.min(W - side, Math.max(0, (x0 + x1 - side) / 2)), y: Math.min(H - side, Math.max(0, (y0 + y1 - side) / 2)), w: side, h: side };
   }
 
   dispose() {
