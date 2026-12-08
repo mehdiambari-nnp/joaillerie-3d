@@ -6,7 +6,8 @@ import fs from 'node:fs';
 // Chromium à utiliser : PW_CHROMIUM si fourni, sinon le premier navigateur préinstallé trouvé (environnements cloud), sinon celui de Playwright.
 // Le lien /opt/pw-browsers/chromium suit la version installée ; l'ancien chemin versionné reste en repli.
 const CANDIDATES = [process.env.PW_CHROMIUM, '/opt/pw-browsers/chromium', '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'];
-export const CHROMIUM = CANDIDATES.find((p) => p && fs.existsSync(p));
+export const CHROMIUM = CANDIDATES.find((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } }); // un dossier n'est pas un navigateur
+if (process.env.PW_CHROMIUM && CHROMIUM !== process.env.PW_CHROMIUM) console.warn(`PW_CHROMIUM introuvable (${process.env.PW_CHROMIUM}), repli sur ${CHROMIUM ?? 'le navigateur Playwright'}`);
 
 export async function startServer(port = 5199) {
   process.env.E2E = '1';

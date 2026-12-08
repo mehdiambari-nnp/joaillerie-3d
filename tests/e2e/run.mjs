@@ -86,6 +86,7 @@ await page.mouse.move(target.x, target.y);
 // rendu suspendu le temps du clic : en WebGL logiciel une image peut durer plus de 600 ms entre l'appui et le relâchement,
 // et le sélecteur prendrait alors le clic pour un glisser (la détection de la pièce n'a pas besoin du rendu)
 await page.evaluate(() => __rc.app.viewer.setPaused(true));
+await page.waitForTimeout(100); // laisse finir l'image éventuellement en cours
 await page.mouse.down(); await page.mouse.up();
 await page.evaluate(() => __rc.app.viewer.setPaused(false));
 await page.waitForTimeout(500);
