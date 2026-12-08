@@ -15,6 +15,8 @@ import { gemIconUrl } from '../materials/gemicon.js';
 import { METALS, FINISHES, GEMS, GEM_GROUPS, CUSTOM, byId, describeAssignment, swatchOf, hexToHsl, hslToHex, validHex } from '../materials/library.js';
 import { ENVIRONMENTS } from '../core/environments.js';
 import { LabPanel } from './lab-panel.js';
+import { versionBar, versionPicker, pickedIds, selectVersions, shownIds, fillImages } from './versions.js';
+import { SHARE_MAX } from '../state/store.js';
 import { LAB, labPack, listLabs, sanitizeLight, initLabs, refreshLabs } from '../materials/lab.js';
 import { renderThumbnails } from '../materials/thumbnails.js';
 import { prefs, buildShareUrl, sharePayload, shareId } from '../state/store.js';
@@ -532,7 +534,9 @@ export class UI {
   onClick(e) {
     const app = this.app;
     const tgt = e.target;
-    if (tgt.closest('.bo')) return; // le backoffice gère ses propres clics (ses data-a="open"/"share"… ne sont pas ceux de l'éditeur)
+    // le backoffice gère ses propres clics (ses data-a="open"/"share"… ne sont pas ceux de l'éditeur). Chemin figé au moment du clic :
+    // une page qui se redessine aussitôt (ouverture d'un lien) retire le bouton du document avant que l'événement n'arrive ici.
+    if (e.composedPath().some((n) => n.classList?.contains('bo'))) return;
     if (tgt.closest('[data-lab-open]')) { this.lab.open(); return; }
     const lp = tgt.closest('[data-labpick]');
     if (lp) {
@@ -894,15 +898,37 @@ export class UI {
     await joinFlow(this, c, token, () => { this.svc.projectId = null; this.openBackoffice('projects'); });
   }
 
+  /** Options d'un lien : la configuration affichée, ou les versions choisies (la première sert de base). */
+  shareOpts(client, remote, versions = []) {
+    const a = this.app, first = versions.find((v) => !v.off) ?? versions[0];
+    return { client, remote, modelId: a.modelId, assign: first?.assign ?? a.assign, hidden: first?.hidden ?? [...a.hidden], env: a.viewer.envId, envRot: Math.round((a.viewer.scene.environmentRotation.y * 180) / Math.PI), light: first ? first.light : a.viewer.getLight(), versions };
+  }
+
+  /** Contenu d'un lien (JSON) ; refuse un contenu trop gros pour le serveur. */
+  shareJson(opts) {
+    const json = JSON.stringify(sharePayload(opts));
+    if (json.length > SHARE_MAX) throw Object.assign(new Error('contenu du lien trop gros'), { code: 'share/too-big' });
+    return json;
+  }
+
+  /** Versions choisies à partir de leurs identifiants (variantes enregistrées ou configuration affichée). */
+  selectVersions(ids) { return selectVersions(this.app, ids); }
+
+  /** Carrousel des versions (lien client). */
+  mountVersions(versions) { this.versionImages = versionBar(this, versions); }
+
   /** Lien court (#s=<12 caractères>) : la configuration est déposée sur le serveur. Repli : lien long si le dépôt échoue. */
-  async shortShareUrl(client, remote) {
-    const a = this.app, base = location.origin + location.pathname;
-    const opts = { client, remote, modelId: a.modelId, assign: a.assign, hidden: [...a.hidden], env: a.viewer.envId, envRot: Math.round((a.viewer.scene.environmentRotation.y * 180) / Math.PI), light: a.viewer.getLight() };
+  async shortShareUrl(client, remote, versions = []) {
+    const base = location.origin + location.pathname, opts = this.shareOpts(client, remote, versions);
     try {
-      const json = JSON.stringify(sharePayload(opts)), id = await shareId(json);
+      const json = this.shareJson(opts), id = await shareId(json);
       await (await this.svc.cloud()).shares.put(id, json);
       return `${base}#s=${id}`;
-    } catch (e) { console.warn('Lien court impossible, lien long utilisé', e); return buildShareUrl(base, opts); }
+    } catch (e) {
+      const long = buildShareUrl(base, opts);
+      if (versions.length > 1 && long.length > 2000) throw e; // inutilisable en message ou en QR code
+      console.warn('Lien court impossible, lien long utilisé', e); return long;
+    }
   }
 
   /** Actions secondaires, rangées dans un menu pour garder la barre d'actions propre. */
@@ -940,7 +966,8 @@ export class UI {
     const rights = await Promise.resolve(cloud.workspaces?.rights?.()).catch(() => null);
     const noClient = !!rights && !rights.createLinks; // le propriétaire de l'atelier n'a pas donné le droit de créer des liens clients
     const tracked = !!cloud.links && !!cloud.auth.user; // Firebase : lien client SUIVI (un par envoi) ; sinon lien classique
-    const urls = { client: tracked ? null : await this.shortShareUrl(true, remote), jeweler: await this.shortShareUrl(false, remote) };
+    const preset = noClient ? [] : selectVersions(this.app, shownIds(this.app));
+    const urls = { client: tracked ? null : await this.shortShareUrl(true, remote, preset).catch(() => ''), jeweler: await this.shortShareUrl(false, remote) };
     const field = (k, label) => `<p class="palette-title">${label}</p>
       <input type="url" readonly value="${esc(urls[k])}" data-r="shareurl-${k}" aria-label="${esc(label)}">
       <div class="row"><button class="btn ${k === 'client' ? 'primary' : ''}" data-s="copy" data-k="${k}">${t('copyLink')}</button>
@@ -956,13 +983,30 @@ export class UI {
       : `${field('client', t('clientLink'))}\n      <img class="qr" alt="QR" width="180" height="180">`;
     const d = this.html(`
       <p class="muted tiny">${t('clientNote')}</p>
+      ${noClient ? '' : versionPicker(this.app)}
       ${clientBlock}
       ${field('jeweler', t('jewelerLink'))}
       <p class="muted tiny">${hostFailed ? t('shareNoHost') : remote ? t('shareHosted') : t('shareNote')}</p>
       <div class="row"><button class="btn" data-s="project">${t('exportProject')}</button></div>`);
+    const chosen = () => selectVersions(this.app, pickedIds(d));
+    const failed = (ex) => { console.warn(ex); this.toast(t(ex.code === 'share/too-big' ? 'versionsTooBig' : 'errorGeneric'), 5000); };
+    let seq = 0;
+    d.addEventListener('change', async (e) => {
+      if (!e.target.matches('[data-version]')) return;
+      if (tracked) { $('[data-r=linkform]', d).hidden = false; $('[data-r=linkmade]', d).hidden = true; urls.client = null; return; } // la sélection a changé : nouveau lien à créer
+      const n = ++seq, input = $('[data-r=shareurl-client]', d), img = $('img.qr', d);
+      urls.client = ''; input.value = ''; img.removeAttribute('src');
+      try {
+        const url = await this.shortShareUrl(true, remote, chosen());
+        if (n !== seq) return; // une sélection plus récente est en cours
+        urls.client = input.value = url;
+        qrDataUrl(url).then((q) => { if (n === seq) img.src = q; }).catch(() => {});
+      } catch (ex) { if (n === seq) failed(ex); }
+    });
     d.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-s]'); if (!b) return;
       const s = b.dataset.s, url = urls[b.dataset.k];
+      if ((s === 'copy' || s === 'native') && !url) return;
       if (s === 'copy') { try { await navigator.clipboard.writeText(url); this.toast(t('linkCopied')); } catch { $(`[data-r=shareurl-${b.dataset.k}]`, d).select(); } }
       if (s === 'native') { try { await navigator.share({ url, title: t('app') }); } catch { /* annulé */ } }
       if (s === 'project') this.exportProject();
@@ -970,11 +1014,12 @@ export class UI {
       if (s === 'mklink') {
         b.disabled = true;
         try {
-          const made = await this.createTrackedLink($('[data-r=linklabel]', d).value, remote);
+          const made = await this.createTrackedLink($('[data-r=linklabel]', d).value, remote, chosen());
           urls.client = made.url;
           $('[data-r=linkform]', d).hidden = true; $('[data-r=linkmade]', d).hidden = false; $('[data-r=shareurl-client]', d).value = made.url;
           qrDataUrl(made.url).then((q) => { $('img.qr', d).src = q; }).catch(() => {});
-        } catch (ex) { console.warn(ex); this.toast(t('errorGeneric')); b.disabled = false; }
+          b.disabled = false;
+        } catch (ex) { failed(ex); b.disabled = false; }
       }
     });
     this.openDialog(t('share'), d);
@@ -982,17 +1027,27 @@ export class UI {
   }
 
   /** Configuration d'un lien client (JSON), modèle hébergé si besoin : sert à créer un lien suivi et à le mettre à jour. */
-  async clientPayloadJson(remote) {
-    const a = this.app;
+  async clientPayloadJson(remote, versions = []) {
     if (remote === undefined) remote = await this.hostModel().catch(() => null);
-    return JSON.stringify(sharePayload({ client: true, remote, modelId: a.modelId, assign: a.assign, hidden: [...a.hidden], env: a.viewer.envId, envRot: Math.round((a.viewer.scene.environmentRotation.y * 180) / Math.PI), light: a.viewer.getLight() }));
+    return this.shareJson(this.shareOpts(true, remote, versions));
   }
+  /** Fiche privée des versions d'un lien : identifiant, nom, photo (pour les voir sans rouvrir la bague) et état. */
+  async versionRecords(versions) {
+    const out = [];
+    for (const v of versions) {
+      let thumb = null;
+      try { thumb = await thumbnail(await this.app.captureVersion(v), 160); } catch (e) { console.warn('Photo de version impossible', e); }
+      out.push({ id: v.id, name: v.name, thumb, ...(v.off ? { off: true } : {}) });
+    }
+    return out;
+  }
+
   /** Crée un lien client suivi : nom donné par le joaillier, vignette 3/4, configuration actuelle. */
-  async createTrackedLink(label, remote) {
+  async createTrackedLink(label, remote, versions = []) {
     const a = this.app, c = await this.svc.cloud();
     let thumb = null;
     try { await withoutHighlight(a, async () => { thumb = await thumbnail(await a.viewer.capture({ scale: 2, background: BG[this.bg], view: [0.62, 0.45, 0.64] })); }); } catch { /* vignette facultative */ }
-    return c.links.create({ json: await this.clientPayloadJson(remote), label, modelName: (a.model.meta.fileName || '').replace(/\.[^.]+$/, ''), modelId: a.modelId, thumb });
+    return c.links.create({ json: await this.clientPayloadJson(remote, versions), label, modelName: (a.model.meta.fileName || '').replace(/\.[^.]+$/, ''), modelId: a.modelId, thumb, versions: await this.versionRecords(versions) });
   }
   /** Backoffice « Liens clients » (suivi des consultations). */
   openLinks() { return this.openBackoffice('links'); }
@@ -1030,9 +1085,12 @@ export class UI {
     const d = this.html('');
     const draw = () => {
       d.innerHTML = `<div class="row"><input type="text" data-r="vname" placeholder="${t('variantName')}" maxlength="40"><button class="btn primary" data-s="save">${t('saveVariant')}</button></div>
-        <ul style="list-style:none;padding:0">${app.variants.map((v) => `<li class="row"><strong style="flex:1">${esc(v.name)}</strong><button class="btn small" data-s="apply" data-id="${esc(v.id)}">${t('apply')}</button><button class="btn small" data-s="upd" data-id="${esc(v.id)}">${t('updateVariant')}</button><button class="btn small" data-s="del" data-id="${esc(v.id)}">${t('delete')}</button></li>`).join('')}</ul>`;
+        <p class="muted tiny">${t(this.svc.projectId ? 'variantsShownHint' : 'variantsNeedProject')}</p>
+        <ul class="vlist">${app.variants.map((v) => `<li><span class="vsw"></span><div class="vmain"><strong>${esc(v.name)}</strong>
+          <label><input type="checkbox" data-shown="${esc(v.id)}"${v.shown ? ' checked' : ''}><span>${t('variantShown')}</span></label>
+          <div class="row"><button class="btn small" data-s="apply" data-id="${esc(v.id)}">${t('apply')}</button><button class="btn small" data-s="upd" data-id="${esc(v.id)}">${t('updateVariant')}</button><button class="btn small" data-s="del" data-id="${esc(v.id)}">${t('delete')}</button></div></div></li>`).join('')}</ul>`;
+      fillImages(app, selectVersions(app, app.variants.map((v) => v.id)), [...d.querySelectorAll('.vlist .vsw')]);
     };
-    draw();
     // Un projet ouvert est réenregistré aussitôt : les variantes ne sont conservées qu'avec le projet.
     const persist = () => { if (this.svc.projectId) this.saveCurrentProject(false, this.svc.projectName); };
     d.addEventListener('click', (e) => {
@@ -1042,7 +1100,12 @@ export class UI {
       if (b.dataset.s === 'apply') { app.applyVariant(b.dataset.id); this.dlg.close(); }
       if (b.dataset.s === 'del') { app.deleteVariant(b.dataset.id); draw(); persist(); }
     });
+    d.addEventListener('change', (e) => {
+      const id = e.target.dataset?.shown;
+      if (id) { app.setVariantShown(id, e.target.checked); persist(); }
+    });
     this.openDialog(t('variants'), d);
+    draw(); // après l'ouverture : les vignettes ne sont photographiées que pour des éléments affichés
   }
 
   openReport() {
@@ -1082,7 +1145,18 @@ export class UI {
   }
 
   // ---------- Progression / erreurs ----------
+  /** Voile d'attente au-dessus de tout (backoffice compris) : la barre de la vue 3D est cachée derrière lui. */
+  busyStart(label) {
+    this.busyEnd();
+    const el = this.busy = document.createElement('div');
+    el.className = 'busy'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+    el.innerHTML = `<i class="busy-spin" aria-hidden="true"></i><p>${esc(label)}</p>`;
+    this.root.append(el);
+  }
+  busyEnd() { this.busy?.remove(); this.busy = null; }
+
   progress(pct, label) {
+    if (this.busy && label && pct < 100) this.busy.querySelector('p').textContent = `${label} ${Math.round(pct)} %`;
     const p = $('.progress', this.root);
     p.hidden = pct >= 100;
     $('.bar i', p).style.transform = `scaleX(${Math.max(0, Math.min(100, pct)) / 100})`;

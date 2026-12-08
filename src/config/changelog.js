@@ -2,6 +2,23 @@
 // À chaque nouvelle version : ajouter une entrée ici (la fenêtre « Nouveautés » s'affiche une fois par visiteur).
 export const CHANGELOG = [
   {
+    version: '0.11.0', date: '2026-12-07',
+    fr: [
+      'Lien client à plusieurs versions : cochez les variantes à montrer dans « Partager », votre client passe de l’une à l’autre dans un carrousel en bas de la page',
+      'Liens clients : les versions de chaque lien sont visibles en photo et peuvent être activées ou désactivées sans changer le lien',
+      'Ouverture d’un projet : indicateur de chargement ; réouverture plus rapide',
+      'Écrin : animation d’ouverture sans à-coup, rotation continue',
+      'Le carrousel montre une photo de la bague pour chaque version ; « Montrer au client » dans « Variantes » choisit celles du projet qui y apparaissent',
+    ],
+    en: [
+      'Client link with several versions: tick the variants to show in “Share”, your client switches between them in a carousel at the bottom of the page',
+      'Client links: each link’s versions are shown as pictures and can be switched on or off without changing the link',
+      'Opening a project shows a loading indicator; reopening is faster',
+      'Ring box: the opening animation is smooth, with one continuous rotation',
+      'The carousel shows a picture of the ring for each version; “Show to the client” in “Variants” picks which of the project’s variants appear',
+    ],
+  },
+  {
     version: '0.10.2', date: '2026-11-25',
     fr: [
       'Mise à jour d’un projet : la vignette est renouvelée partout (Projets, tableau de bord, joailliers), même si la page était ouverte pendant l’enregistrement ; « Enregistrement du projet… » s’affiche le temps de l’envoi',

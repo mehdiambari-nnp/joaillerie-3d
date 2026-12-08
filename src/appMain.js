@@ -40,6 +40,7 @@ export async function startApp({ root, params, pending, shareFailed, tracking, h
       if (pending && pending.modelId === modelId) {
         if (pending.env) app.viewer.setEnvironment(pending.env);
         if (pending.envRot != null) app.viewer.setEnvironmentRotation(pending.envRot);
+        if (pending.client && pending.versions) ui.mountVersions(pending.versions); // carrousel des versions en bas de page
         pending = null;
         app.exploder.assembleNow(); // un lien de partage s'ouvre toujours bague assemblée, jamais éclatée
       }
@@ -65,6 +66,8 @@ export async function startApp({ root, params, pending, shareFailed, tracking, h
 
   /** Ouvre un projet enregistré (fichier + configuration + lumière). */
   svc.openProject = async (id) => {
+    if (ui.busy) return false; // second clic pendant l'ouverture
+    ui.busyStart(t('projectDownloading'));
     try {
       const p = await (await getCloud()).projects.get(id);
       if (!p) return false;
@@ -78,6 +81,7 @@ export async function startApp({ root, params, pending, shareFailed, tracking, h
       svc.projectId = id; svc.projectName = meta.name;
       return true;
     } catch (e) { console.warn(e); ui.toast(t('projectsUnavailable')); return false; }
+    finally { ui.busyEnd(); }
   };
 
   svc.reimport = async (patch) => {
@@ -123,6 +127,7 @@ export async function startApp({ root, params, pending, shareFailed, tracking, h
   }
   app.viewer.setAutoRotate(FEATURES.autoRotate && ui.mode !== 'atelier');
   ui.loadThumbnails();
+  await ui.versionImages?.(); // lien client à versions : photos prises avant l'écrin, pour que rien ne saccade ensuite
   if (app.model && introPending) await playIntro(app, ui, theme).catch((e) => console.warn('Intro ignorée', e));
   introPending = false;
   app.viewer.requestBake(); // l'intro masque la bague : ombre de contact et reflets calculés une fois l'écrin retiré
