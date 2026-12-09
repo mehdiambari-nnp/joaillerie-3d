@@ -2,6 +2,15 @@
 // À chaque nouvelle version : ajouter une entrée ici (la fenêtre « Nouveautés » s'affiche une fois par visiteur).
 export const CHANGELOG = [
   {
+    version: '0.11.1', date: '2026-12-09',
+    fr: [
+      'Projets : un projet enregistré se rouvre de nouveau avec ses réglages (matières, pierres, variantes, éclairage). Les projets enregistrés entre le 25 novembre et aujourd’hui les ont perdus : à reconfigurer puis enregistrer une fois',
+    ],
+    en: [
+      'Projects: a saved project reopens with its settings again (materials, stones, variants, lighting). Projects saved between 25 November and today lost them: set them up again and save once',
+    ],
+  },
+  {
     version: '0.11.0', date: '2026-12-07',
     fr: [
       'Lien client à plusieurs versions : cochez les variantes à montrer dans « Partager », votre client passe de l’une à l’autre dans un carrousel en bas de la page',

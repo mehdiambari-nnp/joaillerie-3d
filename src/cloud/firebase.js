@@ -7,6 +7,7 @@ import { modelId, gzip, gunzip } from '../share/remote.js';
 import { createWorkspaces } from './workspaces.js';
 import { createLinks } from './links.js';
 import { displayName } from './name.js';
+import { projectFields, readProject } from './projectDoc.js';
 
 const hex12 = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -91,12 +92,12 @@ export function create(config) {
       return out.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     },
     async save(meta, buffer) {
-      const { id, config, options, ...rest } = meta;
+      const { id, options } = meta;
       const modelHash = buffer ? await models.upload({ buffer, name: meta.modelName, options }) : meta.modelHash;
       const d = doc(col(), id), old = await getDoc(d), o = old.exists() ? old.data() : null;
       const me = auth.currentUser;
       await setDoc(d, {
-        ...rest, thumb: rest.thumb || o?.thumb || null, modelHash, // capture impossible : l'ancienne vignette est conservée options: JSON.stringify(options || {}), config: JSON.stringify(config || {}),
+        ...projectFields(meta, modelHash, o),
         created: o ? o.created : Date.now(), updated: Date.now(),
         by: displayName({ name: me.displayName, email: me.email }), byUid: me.uid,
         private: o ? o.private === true : false, archived: o ? o.archived === true : false, // visibilité et archivage conservés à la mise à jour
@@ -119,9 +120,9 @@ export function create(config) {
     async get(id) {
       const s = await getDoc(doc(col(), id));
       if (!s.exists()) return null;
-      const { config, options, ...rest } = s.data();
-      const m = await models.download(rest.modelHash);
-      return { meta: { id, ...rest, config: JSON.parse(config || '{}'), options: JSON.parse(options || '{}') }, buffer: m.buffer };
+      const meta = readProject(id, s.data());
+      const m = await models.download(meta.modelHash);
+      return { meta, buffer: m.buffer };
     },
     remove: (id) => deleteDoc(doc(col(), id)),
   };
