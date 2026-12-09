@@ -2,6 +2,15 @@
 // À chaque nouvelle version : ajouter une entrée ici (la fenêtre « Nouveautés » s'affiche une fois par visiteur).
 export const CHANGELOG = [
   {
+    version: '0.11.2', date: '2026-12-09',
+    fr: [
+      'Écrin : la bague est de face quand la boîte s’ouvre, puis la caméra la amène en douceur dans sa vue en 3/4',
+    ],
+    en: [
+      'Ring box: the ring faces you when the box opens, then the camera smoothly brings it to its 3/4 view',
+    ],
+  },
+  {
     version: '0.11.1', date: '2026-12-09',
     fr: [
       'Projets : un projet enregistré se rouvre de nouveau avec ses réglages (matières, pierres, variantes, éclairage). Les projets enregistrés entre le 25 novembre et aujourd’hui les ont perdus : à reconfigurer puis enregistrer une fois',
