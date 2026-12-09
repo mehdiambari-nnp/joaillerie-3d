@@ -3,7 +3,7 @@
 // - Procéduraux (hors-ligne) : « Atelier » (studio joaillerie à fort contraste), « Softbox », « Jour ».
 // - HDRI réels 360° (CC0, Poly Haven) chargés à la demande depuis /hdr.
 import * as THREE from 'three';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 
 export const ENVIRONMENTS = [
   { id: 'joaillier', warm: 0.15, name: 'Studio joaillier', group: 'studio' },
@@ -125,7 +125,7 @@ export function getEnvironment(renderer, id) {
   const job = (async () => {
     let out;
     if (def.url) {
-      const equirect = await new RGBELoader().loadAsync(import.meta.env.BASE_URL + def.url);
+      const equirect = await new HDRLoader().loadAsync(import.meta.env.BASE_URL + def.url);
       equirect.mapping = THREE.EquirectangularReflectionMapping;
       let rt;
       if (def.tint) {
